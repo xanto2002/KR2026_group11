@@ -1,0 +1,6 @@
+kind,members,comment
+AllDifferent,bitter;citrus;fruity;herbal;sour;sweet,
+AllDisjointClasses,Bitters;FortifiedWine;Liqueur;Spirit,
+AllDisjointClasses,CarbonatedMixer;Herb;Juice;NonAlcoholicSpirit;Sweetener,
+AllDisjointClasses,Drink;Flavour;Ingredient;Person,
+AllDisjointClasses,Gin;Rum;Tequila;Vodka;Whiskey,

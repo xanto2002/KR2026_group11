@@ -1,0 +1,7 @@
+name,kind,domain,range,chain
+dislikesFlavour,object,Person,Flavour,
+hasFlavour,object,,Flavour,hasIngredient o hasFlavour
+hasIngredient,object,Drink,Ingredient,
+isServed,object,Person,Drink,
+likesFlavour,object,Person,Flavour,
+likesIngredient,object,Person,Ingredient,
