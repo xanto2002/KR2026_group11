@@ -5,8 +5,6 @@ Surprises from the reasoner: what we expected, what happened, why, and how we fi
 
 ## S1. "Where are the mocktails?"
 
-**Date:** 11 November 2026
-
 **What we expected:** `glass_of_lemon_soda` (type `Drink`, `hasIngredient lemon_soda`, and `lemon_soda` is a `CarbonatedMixer`, so non-alcoholic) should be classified as a `Mocktail`.
 
 **Definition used:** `Mocktail` Equivalent To `Drink and (hasIngredient only NonAlcoholicIngredient)`
@@ -52,8 +50,6 @@ Preferences then follow the signature flavour: liking gin means liking juniper, 
 
 ### 2. "Does adding soda water make a cocktail plain?"
 
-**Date:** 17 November 2026
-
 **Status:** a worked logical example and a proposed reasoner test, not an observed reasoner result. The flavour propagation chain is still planned (D10), so there are no before/after ontology tags for this experiment yet.
 
 **The assumption to test:** the candidate label `plain` for soda water, cream and egg white describes a neutral ingredient. With unrestricted flavour propagation, that label would also transfer to any cocktail containing one of them.
@@ -70,9 +66,7 @@ Preferences then follow the signature flavour: liking gin means liking juniper, 
 
 ### 3. "The empty drink is a vegan mocktail"
 
-**Date:** 18 November 2026
-
-**Status:** tested on 18 November 2026 with a test drink. The fix is applied to `KnowledgeBase-Drink.ttl` (decision D11).
+**Status:** tested with a test drink. The fix is applied to `KnowledgeBase-Drink.ttl` (decision D11).
 
 **The idea:** with the recipes in a separate file, a cocktail can be added to `cocktails.csv` while its rows in `recipes.csv` are forgotten. Its closure axiom then says that it has no ingredients at all. We expected such an empty drink to be neither a Mocktail nor a VeganDrink, because nothing is known about it.
 

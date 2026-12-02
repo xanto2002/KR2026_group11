@@ -4,8 +4,6 @@ A modelling decision is a choice where the logic allows more than one valid mode
 
 ## D1. The four top classes are disjoint
 
-**Date:** 11 November 2026
-
 **Question:** can something be, for example, both a Drink and a Person?
 
 **Choice:** no. `Drink`, `Ingredient`, `Flavour` and `Person` are pairwise **disjoint**.
@@ -19,8 +17,6 @@ A modelling decision is a choice where the logic allows more than one valid mode
 **Example:** an individual `test` with types `Drink` and `Ingredient` makes the ontology inconsistent.
 
 ## D2. A simple drink is a drink with one ingredient
-
-**Date:** 11 November 2026
 
 **Question:** lemon soda can be drunk on its own (a drink) and used in a gin lemon (an ingredient). How do we model it?
 
@@ -45,8 +41,6 @@ A modelling decision is a choice where the logic allows more than one valid mode
 
 ## D3. Drink categories are inferred from the ingredients
 
-**Date:** 11 November 2026
-
 **Question:** do we write by hand that a drink (for example Long Island) is alcoholic, or do we let the reasoner find it?
 
 **Choice:** we write by hand only facts about **ingredients** (gin is an `AlcoholicIngredient`, tonic water is a `NonAlcoholicIngredient`). Drink categories such as `AlcoholicDrink` or `Mocktail` are never asserted: the reasoner **infers** them.
@@ -64,8 +58,6 @@ A modelling decision is a choice where the logic allows more than one valid mode
 
 ## D4. "Alcoholic" is a yes/no property
 
-**Date:** 11 November 2026
-
 **Question:** does the amount of alcohol matter?
 
 **Choice:** no. An ingredient is either alcoholic or not, and one alcoholic ingredient is enough to make a drink alcoholic. We ignore quantities and alcohol percentages.
@@ -75,8 +67,6 @@ A modelling decision is a choice where the logic allows more than one valid mode
 **Why:** it keeps the model simple, and quantities are hard to reason about in OWL. This is a simplification of the real world, and we state it as a limit of the model.
 
 ## D5. One generic individual per ingredient type, no brands
-
-**Date:** 11 November 2026
 
 **Question:** do we model brands (Bombay, Tanqueray, ...)? And if not, do we still need a class like `Gin`?
 
@@ -92,8 +82,6 @@ A modelling decision is a choice where the logic allows more than one valid mode
 **Why we keep the classes:** disjoint classes make the individuals different. OWL has no **unique name assumption**: without more information, `gin` and `vodka` could be two names for the same object. But `gin` is a `Gin`, `vodka` is a `Vodka`, and the two classes are disjoint, so the reasoner knows they are two different objects. This way `StrongDrink` (planned: at least 2 spirits) will work for a drink like the Vesper (gin, vodka, Lillet) without an extra Different Individuals axiom for the spirits.
 
 ## D6. Whole ingredient classes are plant-based
-
-**Date:** 11 November 2026
 
 **Question:** to answer "Which drinks are vegan?", the reasoner must know which ingredients are not animal products. Do we mark each ingredient one by one, or whole classes?
 
@@ -112,8 +100,6 @@ A modelling decision is a choice where the logic allows more than one valid mode
 **Simplification (limit of the model):** in reality, some wines and spirits are clarified with animal products (for example gelatine or egg white). We ignore this and treat these classes as fully plant-based.
 
 ## D7. Every drink gets a closure axiom
-
-**Date:** 11 November 2026
 
 **Origin:** decided after discovery **S1** ("Where are the mocktails?", see `discoveries.md`). In V1, `glass_of_lemon_soda` was not classified as a `Mocktail` because of the **Open World Assumption**. We fixed it with a closure axiom, and then realised that the same problem would happen again with every definition that uses `only`.
 
@@ -138,8 +124,6 @@ A modelling decision is a choice where the logic allows more than one valid mode
 **Cost:** each ingredient is written twice (assertion and closure). With 20 to 30 drinks this is repetitive, so it is a good candidate for Cellfie or a script.
 
 ## D8. `hasIngredient` has a domain, `hasFlavour` will not
-
-**Date:** 11 November 2026
 
 **Question:** do we give a domain and a range to our properties?
 
@@ -166,8 +150,6 @@ A modelling decision is a choice where the logic allows more than one valid mode
 
 ## D9. Flavours are qualitative, overlapping labels
 
-**Date:** 17 November 2026
-
 **Question:** are flavours exclusive categories, and what does a flavour label describe?
 
 **Choice:** `sweet`, `sour`, `bitter`, `citrus`, `fruity` and `herbal` are **individuals of `Flavour`**, as recorded in `flavours.csv`. An ingredient can have several `hasFlavour` assertions. These labels can occur together: `hasFlavour` is not functional, and having one flavour does not exclude another.
@@ -183,8 +165,6 @@ A modelling decision is a choice where the logic allows more than one valid mode
 **Related experiment:** "Does adding soda water make a cocktail plain?" in `discoveries.md` records the proposed test and the reason for this decision.
 
 ## D10. Drinks inherit every recorded flavour of their ingredients
-
-**Date:** 17 November 2026
 
 **Question:** which ingredient flavours should a drink inherit, and how do we classify drinks by flavour?
 
@@ -218,8 +198,6 @@ Here, `value sweet` refers to the **flavour individual** `sweet` in `flavours.cs
 
 ## D11. Every drink has at least one ingredient
 
-**Date:** 18 November 2026
-
 **Origin:** idea 3 in `discoveries.md` ("The empty drink is a vegan mocktail"). A drink whose recipe rows are forgotten gets the closure `hasIngredient only owl:Nothing`, and was then classified as both a `Mocktail` and a `VeganDrink`.
 
 **Question:** how do we stop a drink without ingredients from passing every definition with `only`?
@@ -239,22 +217,99 @@ Here, `value sweet` refers to the **flavour individual** `sweet` in `flavours.cs
 4. It changes nothing for the current drinks: they all have ingredients, and the reasoner gives the same results as before (9 mocktails, 23 vegan drinks).
 
 
-## D12. Recipes are stored in a separate table
+## D12. The initial data is loaded from CSV files, with recipes in a separate table
 
-**Date:** 17 November 2026
+**Question:** entering 28 drinks, their ingredients and a closure axiom for each drink by hand in Protégé is slow and easy to get wrong. How do we enter the initial data, and where do we write which ingredients each cocktail has?
 
-**Question:** where do we write which ingredients each cocktail has?
-
-**Choice:** Two files: `cocktails.csv` (one row per cocktail) and `recipes.csv` (one row per cocktail and ingredient)
+**Choice:**
+1. The initial data is listed in CSV files in `script/` and loaded into the ontology once, with the script `buildkb.py`.
+2. The recipes are in their own file: `cocktails.csv` has one row per cocktail, `recipes.csv` one row per cocktail and ingredient.
+3. After this initial import, the ontology is edited directly in Protégé. The CSV files describe the starting data, not the current ontology.
 
 **Example:**
 1. `cocktails.csv`: `negroni,Drink,hasIngredient`
 2. `recipes.csv`: `negroni,gin`, `negroni,campari`, `negroni,sweet_vermouth`
 
-From these rows, `build_kb.py` writes the three property assertions `hasIngredient gin`, `hasIngredient campari`, `hasIngredient sweet_vermouth`, and the closure `hasIngredient only {gin, campari, sweet_vermouth}` (D7).
+From these rows, `buildkb.py` writes the three property assertions `hasIngredient gin`, `hasIngredient campari`, `hasIngredient sweet_vermouth`, and the closure `hasIngredient only {gin, campari, sweet_vermouth}` (D7).
 
 **Why:**
-1. Each fact is stored once: one row says that one cocktail contains one ingredient.
-2. The assertions and the closure axiom come from the same rows, so they can never disagree, and the closure cannot be forgotten (S1, D7).
-3. It answers the cost of D7: the repetitive part is done by the script, not by hand.
-4. Rows merge well in Git, so two people can add cocktails at the same time.
+1. Each fact is stored once: one row says that one cocktail contains one ingredient, so there are no long cells to split.
+2. The assertions and the closure axiom come from the same rows, so at import time they could not disagree, and no closure could be forgotten (S1, D7).
+3. It answers the cost of D7: the repetitive part was done by the script, not by hand.
+
+**Limits:**
+1. The CSV files are not updated after the import: later changes, such as the flavour closures (D13), the customer classes and the serving rules (D14), exist only in the ontology.
+2. The script starts from the hand-made ontology and adds the CSV content to it. It never removes anything, so it is not a way to rebuild the current ontology from the CSV files.
+
+## D13. Ingredients have closed flavour lists, and flavours are all different
+
+**Origin:** competency question 9 and the customer Tom, who does not drink alcohol and dislikes sweet and citrus flavours. `na_gin_tonic` fits him, but the reasoner could not prove it, for two reasons:
+1. Under the **Open World Assumption**, a flavour that is not written is unknown, not absent: `tonic_water` could have an unknown sweet flavour.
+2. OWL has no **unique name assumption**: `herbal` and `sweet` could be two names for the same flavour.
+
+**Question:** how can the reasoner prove that a drink has no ingredient with a flavour the customer dislikes?
+
+**Options:**
+
+| Option | Idea | Problem |
+| :- | :- | :- |
+| A | Close the flavours of every drink | We would write by hand the flavours that the property chain already infers (D10) |
+| B | Close the flavours of every ingredient, and make the flavours different | It works only when the question is asked about the ingredients |
+| C | Leave the flavours open and answer dislikes in Datalog | No answer in OWL |
+
+**Choice:** Option B.
+1. Every ingredient gets a closure on its flavours, next to its flavour assertions: `gin`: `hasFlavour only {herbal}`. Ingredients without a flavour (`cream`, `egg_white`, `soda_water`) get `hasFlavour only owl:Nothing`.
+2. The six flavours are pairwise different: `AllDifferent(sweet, sour, bitter, citrus, fruity, herbal)`.
+
+**In DL:** `gin : ∀hasFlavour.{herbal}`, plus `sweet ≠ sour`, `sweet ≠ bitter`, ... for every pair of flavours.
+
+**Example:** Tom's question, asked about the ingredients:
+
+```text
+Mocktail and (hasIngredient only (hasFlavour only (not {sweet, citrus})))
+```
+
+returns `na_gin_tonic`:
+1. its only ingredients are `non_alcoholic_gin` and `tonic_water` (closure on the drink, D7);
+2. they have only `herbal` and only `bitter` (closures on the ingredients);
+3. `herbal` and `bitter` are different from `sweet` and `citrus` (`AllDifferent`).
+
+**Why:**
+1. Flavours stay written once, on the ingredients (D10): we close what we write by hand, not what the reasoner infers.
+2. The closures alone are not enough: without `AllDifferent`, `herbal` could be another name for `sweet`.
+3. For the spirits we used disjoint classes to make the individuals different (D5). For the flavours we use `AllDifferent`, because all flavours are individuals of the same class `Flavour`, and one class per flavour only for this purpose would be too much.
+
+**Limit:** the same question asked about the drink's own flavours still returns nothing:
+
+```text
+Mocktail and not (hasFlavour value sweet) and not (hasFlavour value citrus)
+```
+
+The property chain adds flavours to a drink but never says that these are its only flavours. Questions about disliked flavours must therefore be asked about the ingredients.
+
+**Update to D9:** an ingredient with `hasFlavour only owl:Nothing` now has no flavour. It is no longer unknown.
+
+## D14. Serving rules are written on customer types
+
+**Question:** each customer has a profile (`sara` is a `NonDrinker` and a `Vegan`), but the drink class of each customer is written by hand from that profile (`DrinkForSara` Equivalent To `Mocktail and VeganDrink`). If Sara became a `Drinker`, `DrinkForSara` would not change. Can we state the rules once, for every customer?
+
+**The problem:** "suitable for" is a relation between a drink and a person. An OWL class cannot take the customer as a parameter, which is why we have one class per customer.
+
+**Choice:** a property `isServed` (domain `Person`, range `Drink`) and one rule for each customer type:
+1. `NonDrinker` SubClass Of `isServed only Mocktail`
+2. `Vegan` SubClass Of `isServed only VeganDrink`
+
+**In DL:** `NonDrinker ⊑ ∀isServed.Mocktail` and `Vegan ⊑ ∀isServed.VeganDrink`
+
+**Example:**
+1. Adding `sara isServed negroni` makes the ontology **inconsistent**: Sara is a `NonDrinker`, so the negroni would have to be a `Mocktail`, but it contains gin, which is an `AlcoholicIngredient`.
+2. Adding `sara isServed lemonade` keeps the ontology consistent.
+
+**Why:**
+1. The rules are written on the customer types, so they hold for every customer, also the ones we add later.
+2. They answer competency question 6 with positive evidence: serving a wrong drink is a contradiction, not only a drink missing from a list.
+
+**Limits:**
+1. The rules check a serving, they do not produce a list. The lists of suitable drinks still come from the classes for each customer (`DrinkForSara`, ...).
+2. If a drink had no closure axiom, the rule would infer instead of checking: `sara isServed X` would make `X` a `Mocktail` and a `VeganDrink`. With D7 every drink is closed, so this does not happen for our drinks.
+3. Dislikes are not covered: the classes `DislikesSweet`, `DislikesCitrus`, ... group the customers by disliked flavour, but no rule connects them to `isServed`.
