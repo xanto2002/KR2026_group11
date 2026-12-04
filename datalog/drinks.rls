@@ -1,0 +1,268 @@
+% =====================================================================
+% Drinks knowledge base of group 11: Datalog version (engine: Nemo 0.10.1)
+%
+% Part 1  Facts: the five CSV files of script/ (the same files that built the OWL KB)
+% Part 2  The class hierarchy of KnowledgeBase-Drink.ttl (one rule per axiom)
+% Part 3  Domain and range axioms of the properties
+% Part 4  Integrity checks: disjoint classes and D11 (result "error" must be empty)
+% Part 5  The drink classes: AlcoholicDrink, Mocktail, VeganDrink, StrongDrink
+% Part 6  Competency questions CQ3, CQ4, CQ7 and the exported results
+%
+% Run from the project root (see datalog/README.md):
+%   ~/.local/bin/nmo -I . -D datalog/results -o datalog/drinks.rls
+%
+% Notation: ?X is a variable, ~ is negation as failure ("not derivable"),
+% "Gin" is a string constant. isa(?X, "Gin") means "X is an instance of Gin",
+% the same as the OWL class assertion  X rdf:type Gin.
+% =====================================================================
+
+
+% ---------------------------------------------------------------------
+% Part 1. Facts from the CSV files
+% ---------------------------------------------------------------------
+% Every column is read as a string. ignore_headers skips the first line.
+% Paths are relative to the import directory (-I .), the project root.
+
+@import cocktailsCsv   :- csv{resource="script/cocktails.csv",   format=(string, string, string), ignore_headers=true}.
+@import recipesCsv     :- csv{resource="script/recipes.csv",     format=(string, string), ignore_headers=true}.
+@import ingredientsCsv :- csv{resource="script/ingredients.csv", format=(string, string, string), ignore_headers=true}.
+@import flavoursCsv    :- csv{resource="script/flavours.csv",    format=(string, string), ignore_headers=true}.
+@import customersCsv   :- csv{resource="script/customers.csv",   format=(string, string, string, string, string), ignore_headers=true}.
+
+% Each imported table is read by exactly ONE rule, which copies it into a
+% normal predicate. All other rules use these copies, so the raw CSV tables
+% are used in one place only.
+cocktailRow(?Drink, ?Types, ?Close)                    :- cocktailsCsv(?Drink, ?Types, ?Close).
+recipeRow(?Drink, ?Ingredient)                         :- recipesCsv(?Drink, ?Ingredient).
+ingredientRow(?Ingr, ?Types, ?Flavours)                :- ingredientsCsv(?Ingr, ?Types, ?Flavours).
+flavourRow(?Flavour, ?Types)                           :- flavoursCsv(?Flavour, ?Types).
+customerRow(?Person, ?Types, ?LikesI, ?LikesF, ?DislF) :- customersCsv(?Person, ?Types, ?LikesI, ?LikesF, ?DislF).
+% The column "close" of cocktails.csv (always "hasIngredient") produced the
+% OWL closure axioms (D7). Datalog does not need it: under the closed world
+% assumption the recipe rows already ARE the complete list of ingredients.
+
+% Some cells hold a list: the types use " and " ("AnimalProduct and Liqueur"),
+% the other lists use ";" ("sour;citrus"). Four rules split every list cell.
+% toSplit(Property, Subject, Text, Separator): Text still has to be split.
+toSplit("type", ?D, ?Types, " and ")    :- cocktailRow(?D, ?Types, ?Close).
+toSplit("type", ?I, ?Types, " and ")    :- ingredientRow(?I, ?Types, ?Flavours).
+toSplit("type", ?F, ?Types, " and ")    :- flavourRow(?F, ?Types).
+toSplit("type", ?P, ?Types, " and ")    :- customerRow(?P, ?Types, ?LikesI, ?LikesF, ?DislF).
+toSplit("hasFlavour", ?I, ?Flavours, ";")   :- ingredientRow(?I, ?Types, ?Flavours), ?Flavours != "".
+toSplit("likesIngredient", ?P, ?LikesI, ";") :- customerRow(?P, ?Types, ?LikesI, ?LikesF, ?DislF), ?LikesI != "".
+toSplit("likesFlavour", ?P, ?LikesF, ";")    :- customerRow(?P, ?Types, ?LikesI, ?LikesF, ?DislF), ?LikesF != "".
+toSplit("dislikesFlavour", ?P, ?DislF, ";")  :- customerRow(?P, ?Types, ?LikesI, ?LikesF, ?DislF), ?DislF != "".
+
+% (a) If the text contains the separator, the part after it is split again.
+toSplit(?Prop, ?X, ?Rest, ?Sep) :- toSplit(?Prop, ?X, ?Text, ?Sep), ?Rest = STRAFTER(?Text, ?Sep), ?Rest != "".
+% (b) The part before the first separator is one item.
+item(?Prop, ?X, ?First) :- toSplit(?Prop, ?X, ?Text, ?Sep), ?First = STRBEFORE(?Text, ?Sep), ?First != "".
+% (c) A text without separator is the last item.
+item(?Prop, ?X, ?Text)  :- toSplit(?Prop, ?X, ?Text, ?Sep), CONTAINS(?Text, ?Sep) = false.
+% Example: "bitter;sour;citrus" gives the items bitter (b), then "sour;citrus"
+% is split again (a) and gives sour (b) and citrus (c).
+
+% The asserted facts (the ABox of the OWL KB).
+isa(?X, ?Class)              :- item("type", ?X, ?Class).            % class assertions
+hasIngredient(?Drink, ?Ingr) :- recipeRow(?Drink, ?Ingr).            % from recipes.csv
+hasFlavour(?Ingr, ?Flavour)  :- item("hasFlavour", ?Ingr, ?Flavour). % ingredient flavours
+likesIngredient(?P, ?Ingr)   :- item("likesIngredient", ?P, ?Ingr).
+likesFlavour(?P, ?Flavour)   :- item("likesFlavour", ?P, ?Flavour).
+dislikesFlavour(?P, ?Flavour):- item("dislikesFlavour", ?P, ?Flavour).
+% Flavours and customers are imported now and used in the next step.
+
+
+% ---------------------------------------------------------------------
+% Part 2. Class hierarchy: one rule per rdfs:subClassOf axiom of the .ttl
+% ---------------------------------------------------------------------
+% OWL axiom  A ⊑ B  ("every A is a B")  becomes the rule  B(X) :- A(X).
+
+% The five spirits
+isa(?X, "Spirit") :- isa(?X, "Gin").      % Gin ⊑ Spirit
+isa(?X, "Spirit") :- isa(?X, "Rum").      % Rum ⊑ Spirit
+isa(?X, "Spirit") :- isa(?X, "Tequila").  % Tequila ⊑ Spirit
+isa(?X, "Spirit") :- isa(?X, "Vodka").    % Vodka ⊑ Spirit
+isa(?X, "Spirit") :- isa(?X, "Whiskey").  % Whiskey ⊑ Spirit
+
+% Alcoholic ingredients
+isa(?X, "AlcoholicIngredient") :- isa(?X, "Spirit").         % Spirit ⊑ AlcoholicIngredient
+isa(?X, "PlantBased")          :- isa(?X, "Spirit").         % Spirit ⊑ PlantBased (D6)
+isa(?X, "AlcoholicIngredient") :- isa(?X, "Bitters").        % Bitters ⊑ AlcoholicIngredient
+isa(?X, "PlantBased")          :- isa(?X, "Bitters").        % Bitters ⊑ PlantBased (D6)
+isa(?X, "AlcoholicIngredient") :- isa(?X, "FortifiedWine").  % FortifiedWine ⊑ AlcoholicIngredient
+isa(?X, "PlantBased")          :- isa(?X, "FortifiedWine").  % FortifiedWine ⊑ PlantBased (D6)
+isa(?X, "AlcoholicIngredient") :- isa(?X, "Liqueur").        % Liqueur ⊑ AlcoholicIngredient (not PlantBased: Baileys has cream)
+
+% Non-alcoholic ingredients
+isa(?X, "NonAlcoholicIngredient") :- isa(?X, "CarbonatedMixer").     % CarbonatedMixer ⊑ NonAlcoholicIngredient
+isa(?X, "PlantBased")             :- isa(?X, "CarbonatedMixer").     % CarbonatedMixer ⊑ PlantBased (D6)
+isa(?X, "NonAlcoholicIngredient") :- isa(?X, "Juice").               % Juice ⊑ NonAlcoholicIngredient
+isa(?X, "PlantBased")             :- isa(?X, "Juice").               % Juice ⊑ PlantBased (D6)
+isa(?X, "NonAlcoholicIngredient") :- isa(?X, "Herb").                % Herb ⊑ NonAlcoholicIngredient
+isa(?X, "PlantBased")             :- isa(?X, "Herb").                % Herb ⊑ PlantBased (D6)
+isa(?X, "NonAlcoholicIngredient") :- isa(?X, "NonAlcoholicSpirit").  % NonAlcoholicSpirit ⊑ NonAlcoholicIngredient
+isa(?X, "PlantBased")             :- isa(?X, "NonAlcoholicSpirit").  % NonAlcoholicSpirit ⊑ PlantBased (D6)
+isa(?X, "NonAlcoholicIngredient") :- isa(?X, "Sweetener").           % Sweetener ⊑ NonAlcoholicIngredient (not PlantBased: honey)
+
+% The four ingredient groups are ingredients
+isa(?X, "Ingredient") :- isa(?X, "AlcoholicIngredient").     % AlcoholicIngredient ⊑ Ingredient
+isa(?X, "Ingredient") :- isa(?X, "NonAlcoholicIngredient").  % NonAlcoholicIngredient ⊑ Ingredient
+isa(?X, "Ingredient") :- isa(?X, "AnimalProduct").           % AnimalProduct ⊑ Ingredient
+isa(?X, "Ingredient") :- isa(?X, "PlantBased").              % PlantBased ⊑ Ingredient
+
+% Customer types
+isa(?X, "Person") :- isa(?X, "Drinker").     % Drinker ⊑ Person
+isa(?X, "Person") :- isa(?X, "NonDrinker").  % NonDrinker ⊑ Person
+isa(?X, "Person") :- isa(?X, "Vegan").       % Vegan ⊑ Person
+isa(?X, "Person") :- isa(?X, "NonVegan").    % NonVegan ⊑ Person
+
+% Not translated here:
+% 1. AlcoholicDrink, Mocktail, VeganDrink ⊑ Drink: true by construction,
+%    because every rule of Part 5 has isa(?D, "Drink") in its body.
+% 2. Dislikes... ⊑ Person, the customer drink classes, NonDrinker ⊑ ∀isServed.Mocktail
+%    and Vegan ⊑ ∀isServed.VeganDrink: next step (customers).
+% 3. Drink ⊑ ∃hasIngredient.Ingredient (D11): an existential axiom. A Datalog
+%    rule cannot invent an unknown ingredient, so D11 becomes a check (Part 4).
+
+
+% ---------------------------------------------------------------------
+% Part 3. Domain and range axioms (rdfs:domain, rdfs:range)
+% ---------------------------------------------------------------------
+% "hasIngredient has domain Drink" means: whoever has an ingredient is a Drink.
+isa(?D, "Drink")      :- hasIngredient(?D, ?I).    % hasIngredient rdfs:domain Drink
+isa(?I, "Ingredient") :- hasIngredient(?D, ?I).    % hasIngredient rdfs:range Ingredient
+isa(?F, "Flavour")    :- hasFlavour(?X, ?F).       % hasFlavour rdfs:range Flavour
+isa(?P, "Person")     :- likesIngredient(?P, ?I).  % likesIngredient rdfs:domain Person
+isa(?I, "Ingredient") :- likesIngredient(?P, ?I).  % likesIngredient rdfs:range Ingredient
+isa(?P, "Person")     :- likesFlavour(?P, ?F).     % likesFlavour rdfs:domain Person
+isa(?F, "Flavour")    :- likesFlavour(?P, ?F).     % likesFlavour rdfs:range Flavour
+isa(?P, "Person")     :- dislikesFlavour(?P, ?F).  % dislikesFlavour rdfs:domain Person
+isa(?F, "Flavour")    :- dislikesFlavour(?P, ?F).  % dislikesFlavour rdfs:range Flavour
+% isServed (domain Person, range Drink) has no facts in the CSV files: next step.
+
+
+% ---------------------------------------------------------------------
+% Part 4. Integrity checks. The predicate "error" must stay EMPTY.
+% ---------------------------------------------------------------------
+% In OWL a disjointness axiom makes the KB inconsistent when an individual
+% is in both classes. Datalog has no classical negation, so it cannot be
+% "inconsistent": we list the disjoint pairs as facts and report violations.
+% (Each pair is written once; one rule checks all of them.)
+
+disjoint("AlcoholicIngredient", "NonAlcoholicIngredient").  % AlcoholicIngredient owl:disjointWith NonAlcoholicIngredient
+disjoint("AnimalProduct", "PlantBased").                    % AnimalProduct owl:disjointWith PlantBased (D6)
+disjoint("Drinker", "NonDrinker").                          % Drinker owl:disjointWith NonDrinker
+disjoint("Vegan", "NonVegan").                              % Vegan owl:disjointWith NonVegan
+
+% owl:AllDisjointClasses (Drink, Flavour, Ingredient, Person)  (D1)
+disjoint("Drink", "Flavour").      disjoint("Drink", "Ingredient").  disjoint("Drink", "Person").
+disjoint("Flavour", "Ingredient"). disjoint("Flavour", "Person").    disjoint("Ingredient", "Person").
+
+% owl:AllDisjointClasses (Bitters, FortifiedWine, Liqueur, Spirit)
+disjoint("Bitters", "FortifiedWine"). disjoint("Bitters", "Liqueur").  disjoint("Bitters", "Spirit").
+disjoint("FortifiedWine", "Liqueur"). disjoint("FortifiedWine", "Spirit"). disjoint("Liqueur", "Spirit").
+
+% owl:AllDisjointClasses (CarbonatedMixer, Herb, Juice, NonAlcoholicSpirit, Sweetener)
+disjoint("CarbonatedMixer", "Herb").  disjoint("CarbonatedMixer", "Juice").  disjoint("CarbonatedMixer", "NonAlcoholicSpirit").
+disjoint("CarbonatedMixer", "Sweetener").  disjoint("Herb", "Juice").  disjoint("Herb", "NonAlcoholicSpirit").
+disjoint("Herb", "Sweetener").  disjoint("Juice", "NonAlcoholicSpirit").  disjoint("Juice", "Sweetener").
+disjoint("NonAlcoholicSpirit", "Sweetener").
+
+% owl:AllDisjointClasses (Gin, Rum, Tequila, Vodka, Whiskey)  (D5)
+disjoint("Gin", "Rum").  disjoint("Gin", "Tequila").  disjoint("Gin", "Vodka").  disjoint("Gin", "Whiskey").
+disjoint("Rum", "Tequila").  disjoint("Rum", "Vodka").  disjoint("Rum", "Whiskey").
+disjoint("Tequila", "Vodka").  disjoint("Tequila", "Whiskey").  disjoint("Vodka", "Whiskey").
+
+% Check 1: no individual may be in two disjoint classes.
+error(?X, ?Problem) :- disjoint(?C1, ?C2), isa(?X, ?C1), isa(?X, ?C2),
+                       ?Problem = CONCAT("in two disjoint classes: ", ?C1, " and ", ?C2).
+
+% Check 2 (D11, Drink ⊑ ∃hasIngredient.Ingredient): every drink has an ingredient.
+hasSomeIngredient(?D) :- hasIngredient(?D, ?I).
+error(?D, "drink without ingredients (D11)") :- isa(?D, "Drink"), ~hasSomeIngredient(?D).
+
+% Check 3 (not in OWL, only a warning): every ingredient should be known as
+% alcoholic or non-alcoholic, and as plant-based or animal product. OWL cannot
+% check this without covering axioms; under the closed world Datalog can.
+% If this list is empty, the negation in Part 5 gives the same answers as OWL.
+alcoholStatusKnown(?I) :- isa(?I, "AlcoholicIngredient").
+alcoholStatusKnown(?I) :- isa(?I, "NonAlcoholicIngredient").
+originKnown(?I)        :- isa(?I, "PlantBased").
+originKnown(?I)        :- isa(?I, "AnimalProduct").
+warning(?I, "neither alcoholic nor non-alcoholic") :- isa(?I, "Ingredient"), ~alcoholStatusKnown(?I).
+warning(?I, "neither plant-based nor animal product") :- isa(?I, "Ingredient"), ~originKnown(?I).
+
+
+% ---------------------------------------------------------------------
+% Part 5. Drink classes (the owl:equivalentClass definitions)
+% ---------------------------------------------------------------------
+% These are separate predicates, not isa(?D, "Mocktail"): Mocktail uses
+% negation, and isa(?D, "Mocktail") :- ..., ~isa(...) would make isa depend
+% negatively on itself. Nemo then refuses the program ("not stratified").
+
+% AlcoholicDrink ≡ Drink ⊓ ∃hasIngredient.AlcoholicIngredient
+% A drink with at least one alcoholic ingredient.
+alcoholicDrink(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), isa(?I, "AlcoholicIngredient").
+
+% Mocktail ≡ Drink ⊓ ∀hasIngredient.NonAlcoholicIngredient
+% "All ingredients are non-alcoholic" = "there is NO ingredient that is not
+% known to be non-alcoholic". Datalog has no "for all", so we write the
+% double negation with a helper predicate:
+hasIngredientNotNonAlcoholic(?D) :- hasIngredient(?D, ?I), ~isa(?I, "NonAlcoholicIngredient").
+% hasIngredient(?D, ?I) in the body: the drink must have at least one
+% ingredient (D11). Without it a drink with no recipe rows would be a
+% mocktail, because it has no ingredient that breaks the rule (idea 3 in
+% discoveries.md).
+mocktail(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasIngredientNotNonAlcoholic(?D).
+
+% VeganDrink ≡ Drink ⊓ ∀hasIngredient.¬AnimalProduct
+% "No ingredient of the drink is (known to be) an animal product".
+hasAnimalIngredient(?D) :- hasIngredient(?D, ?I), isa(?I, "AnimalProduct").
+veganDrink(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasAnimalIngredient(?D).   % D11 as above
+
+% StrongDrink ≡ Drink ⊓ ≥2 hasIngredient.Spirit
+% Two ingredients that are spirits and have different names. Datalog has the
+% unique name assumption: "gin" != "vodka" is simply true. OWL needed the
+% disjoint spirit classes (D5) to know that gin and vodka are two things.
+strongDrink(?D) :- isa(?D, "Drink"),
+                   hasIngredient(?D, ?S1), isa(?S1, "Spirit"),
+                   hasIngredient(?D, ?S2), isa(?S2, "Spirit"),
+                   ?S1 != ?S2.
+
+
+% ---------------------------------------------------------------------
+% Part 6. Competency questions and results
+% ---------------------------------------------------------------------
+% CQ3: Which drinks are vegan?
+cq3_vegan(?D) :- veganDrink(?D).
+
+% CQ4: Which drinks are strong (at least two different spirits)?
+cq4_strong(?D) :- strongDrink(?D).
+
+% CQ7: Can a mocktail be strong?
+% This only asks: is there a drink IN OUR DATA that is both? An empty answer
+% means "none of our 28 drinks", not "impossible" (see README, CQ7).
+cq7_strong_mocktail(?D) :- mocktail(?D), strongDrink(?D).
+
+% Number of answers per question, to compare with HermiT at a glance.
+summary("drinks", #count(?D))              :- isa(?D, "Drink").
+summary("alcoholic drinks", #count(?D))    :- alcoholicDrink(?D).
+summary("mocktails", #count(?D))           :- mocktail(?D).
+summary("CQ3 vegan drinks", #count(?D))    :- cq3_vegan(?D).
+summary("CQ4 strong drinks", #count(?D))   :- cq4_strong(?D).
+summary("CQ7 strong mocktails", #count(?D)):- cq7_strong_mocktail(?D).
+summary("errors", #count(?X, ?P))          :- error(?X, ?P).
+summary("warnings", #count(?X, ?P))        :- warning(?X, ?P).
+
+% The files are written to datalog/results/ (option -D of nmo).
+% format=(string, ...) writes plain text instead of quoted string literals.
+% An aggregate over an empty set gives no line: a missing summary line means 0.
+@export summary             :- csv{resource="summary.csv", format=(string, int)}.
+@export alcoholicDrink      :- csv{resource="alcoholic_drinks.csv", format=(string)}.
+@export mocktail            :- csv{resource="mocktails.csv", format=(string)}.
+@export cq3_vegan           :- csv{resource="cq3_vegan.csv", format=(string)}.
+@export cq4_strong          :- csv{resource="cq4_strong.csv", format=(string)}.
+@export cq7_strong_mocktail :- csv{resource="cq7_strong_mocktail.csv", format=(string)}.
+@export error               :- csv{resource="errors.csv", format=(string, string)}.
+@export warning             :- csv{resource="warnings.csv", format=(string, string)}.
+@export isa                 :- csv{resource="isa.csv", format=(string, string)}.
