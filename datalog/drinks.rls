@@ -212,8 +212,10 @@ hasSomeIngredient(?D) :- hasIngredient(?D, ?I).
 error(?D, "drink without ingredients (D11)") :- isa(?D, "Drink"), ~hasSomeIngredient(?D).
 
 % Check 3 (not in OWL, only a warning): every ingredient should be known as
-% alcoholic or non-alcoholic, and as plant-based or animal product. OWL cannot
-% check this without covering axioms; under the closed world Datalog can.
+% alcoholic or non-alcoholic, and as plant-based or animal product. The OWL KB
+% states this with two covering axioms (D21), but under the open world they never
+% report an untyped ingredient. Datalog has no disjunction, so it cannot state the
+% covering axioms; under the closed world it can check them (D16).
 % If this list is empty, the negation in Part 5 gives the same answers as OWL.
 alcoholStatusKnown(?I) :- isa(?I, "AlcoholicIngredient").
 alcoholStatusKnown(?I) :- isa(?I, "NonAlcoholicIngredient").

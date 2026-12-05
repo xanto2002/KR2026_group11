@@ -12,6 +12,8 @@ What it does:
   4. Answers the 10 competency questions. A query that is not a named class is
      added as a TEMPORARY class (name starts with TMP_) to an in-memory copy.
      The .ttl file is only read, never written.
+  5. Checks the class-level effect of the covering axioms on Ingredient (D21):
+     test classes on the KB, and on an in-memory copy without the two axioms.
 
 Results go to evaluation/owl_results.md (overwritten on every run).
 """
@@ -258,6 +260,36 @@ CUSTOMER_CLASS = {"sara": "DrinkForSara", "marco": "DrinkForMarco", "luca": "Dri
                   "noor": "DrinkForNoor", "tom": "DrinkForTom", "eva": "DrinkForEva"}
 
 
+# Covering axioms (D21): test classes that should be unsatisfiable with the
+# covering axioms on Ingredient, and the same classes without them.
+COVERING_TESTS = [
+    ("Drink and not AlcoholicDrink and not Mocktail",
+     lambda e: tmp("COVER_mocktail", e("Drink") & Not(e("AlcoholicDrink")) & Not(e("Mocktail")))),
+    ("VeganDrink and not (hasIngredient only PlantBased)",
+     lambda e: tmp("COVER_vegan", e("VeganDrink") & Not(e("hasIngredient").only(e("PlantBased"))))),
+]
+
+
+def covering_run(remove):
+    """One HermiT call with the covering test classes, with or without the covering axioms.
+
+    Returns ({label: satisfiable}, number of axioms removed, consistent, seconds).
+    """
+    removed = []
+
+    def build(onto, e):
+        if remove:  # take the union superclasses off Ingredient, in the in-memory copy only
+            ingredient = e("Ingredient")
+            removed.extend(c for c in ingredient.is_a if isinstance(c, o2.Or))
+            for c in removed:
+                ingredient.is_a.remove(c)
+        return {label: make(e) for label, make in COVERING_TESTS}
+
+    world, e, classes, consistent, seconds = run(build)
+    unsat = set(world.inconsistent_classes()) if consistent else set()
+    return {label: cls not in unsat for label, cls in classes.items()}, len(removed), consistent, seconds
+
+
 def answer_cq(queries):
     """One reasoner call for one CQ: all its query classes in the same fresh copy."""
     def build(onto, e):
@@ -466,6 +498,39 @@ def main():
     for cq, t in cq_times.items():
         out(f"| {cq} | {t:.2f} |")
     out("")
+
+    # --- 6: covering axioms (D21) ------------------------------------------------
+    with_cov = [covering_run(remove=False) for _ in range(3)]
+    without_cov = [covering_run(remove=True) for _ in range(3)]
+    sat_with, sat_without = with_cov[0][0], without_cov[0][0]
+    stable = all(r[0] == sat_with for r in with_cov) and all(r[0] == sat_without for r in without_cov)
+    out("## 6. Covering axioms (class level)")
+    out("")
+    out("Axioms in the KB (D21): `Ingredient SubClassOf AlcoholicIngredient or NonAlcoholicIngredient`, "
+        "`Ingredient SubClassOf AnimalProduct or PlantBased`. Each test class is added to a fresh copy. "
+        f"\"Without covering\" removes the union superclasses of `Ingredient` from the in-memory copy "
+        f"({without_cov[0][1]} axioms removed). Three runs each; the results were the same in every run: "
+        f"{'yes' if stable else 'NO'}.")
+    out("")
+    out("| Test class | With covering (KB) | Without covering |")
+    out("| :- | :- | :- |")
+    word = {True: "satisfiable", False: "**unsatisfiable**"}
+    for label, _ in COVERING_TESTS:
+        out(f"| `{label}` | {word[sat_with[label]]} | {word[sat_without[label]]} |")
+    out("")
+    out(f"Consistent: with covering {'yes' if all(r[2] for r in with_cov) else 'NO'}, "
+        f"without covering {'yes' if all(r[2] for r in without_cov) else 'NO'}.")
+    out("")
+    out("| Reasoner call | Run 1 | Run 2 | Run 3 | median |")
+    out("| :- | -: | -: | -: | -: |")
+    for name, rows in [("With covering", with_cov), ("Without covering", without_cov)]:
+        ts = [r[3] for r in rows]
+        out(f"| {name} | " + " | ".join(f"{t:.2f}" for t in ts) + f" | {statistics.median(ts):.2f} |")
+    out("")
+    summary.append("Covering tests (satisfiable with / without covering): "
+                   + "; ".join(f"{label}: {sat_with[label]} / {sat_without[label]}" for label, _ in COVERING_TESTS))
+    summary.append(f"Covering test times (median): with {statistics.median(r[3] for r in with_cov):.2f} s, "
+                   f"without {statistics.median(r[3] for r in without_cov):.2f} s; stable: {stable}")
 
     OUT.write_text("\n".join(md), encoding="utf-8")
 

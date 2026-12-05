@@ -48,7 +48,7 @@ Surprises from the reasoner: what we expected, what happened, why, and how we fi
 | Double negation (Nemo, D16) | no |
 | OWL (HermiT, same test individuals with a closure axiom) | no (only `Drink` and `VeganDrink`) |
 
-**Why:** "not alcoholic" means "no ingredient is known to be alcoholic". The OWL definition means "every ingredient is proven non-alcoholic". The two are the same only when every ingredient is known to be one or the other. The OWL KB never says this (there is no covering axiom), and `mystery_syrup` is neither. The short rule turns "unknown" into "non-alcoholic"; HermiT, under the Open World Assumption, does not.
+**Why:** "not alcoholic" means "no ingredient is known to be alcoholic". The OWL definition means "every ingredient is proven non-alcoholic". The two are the same only when every ingredient is known to be one or the other. At the time of this test the OWL KB did not say this (there was no covering axiom), and `mystery_syrup` is neither. D21 later added the covering axiom. It says that `mystery_syrup` must be one of the two, but not which one, so HermiT still cannot prove that it is non-alcoholic. The short rule turns "unknown" into "non-alcoholic"; HermiT, under the Open World Assumption, does not.
 
 **Fix:** decision **D16**: "there is no ingredient that is not known to be non-alcoholic" (a double negation), with `hasIngredient` in the body, plus a warning that lists ingredients of unknown alcohol status.
 
