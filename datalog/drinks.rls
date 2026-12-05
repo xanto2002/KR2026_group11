@@ -5,7 +5,8 @@
 %         plus the test servings of datalog/test_servings.csv (CQ6)
 % Part 2  The class hierarchy of KnowledgeBase-Drink.ttl (one rule per axiom)
 % Part 3  Property axioms: domain, range and the flavour property chain (D10)
-% Part 4  Integrity checks: disjoint classes and D11 (result "error" must be empty)
+% Part 4  Integrity checks: disjoint classes, D11 and the Datalog-only check of D22
+%         (result "error" must be empty)
 % Part 5  The drink classes: AlcoholicDrink, Mocktail, VeganDrink, StrongDrink,
 %         ReplacementForGinTonic
 % Part 6  Customers: the DislikesX classes and the DrinkForX classes of the .ttl
@@ -223,6 +224,13 @@ originKnown(?I)        :- isa(?I, "PlantBased").
 originKnown(?I)        :- isa(?I, "AnimalProduct").
 warning(?I, "neither alcoholic nor non-alcoholic") :- isa(?I, "Ingredient"), ~alcoholStatusKnown(?I).
 warning(?I, "neither plant-based nor animal product") :- isa(?I, "Ingredient"), ~originKnown(?I).
+
+% Check 4 (D22, Datalog only): nobody likes and dislikes the same flavour.
+% OWL could state this as disjoint object properties (likesFlavour,
+% dislikesFlavour), but then one such profile makes the whole OWL KB
+% inconsistent. Here it is one rule, and the profile gives a row in "error".
+error(?P, ?Problem) :- likesFlavour(?P, ?F), dislikesFlavour(?P, ?F),
+                       ?Problem = CONCAT("likes and dislikes the same flavour: ", ?F).
 
 
 % ---------------------------------------------------------------------

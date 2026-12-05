@@ -585,3 +585,39 @@ In the `.ttl`, both are `rdfs:subClassOf [ rdf:type owl:Class ; owl:unionOf ( ..
 **Limits:**
 1. It adds no new instance answers for our data, because every ingredient is already typed in both pairs. All CQ answers are the same as before, and `datalog/compare_owl.py` still gives 29 equal, 4 different.
 2. It only matters for ingredients of unknown type and for class-level reasoning (the example above).
+
+## D22. "Nobody likes and dislikes the same flavour" is checked in Datalog, not in OWL
+
+**Question:** can a customer like and dislike the same flavour? If not, where do we state it?
+
+**Options:**
+
+| Option | Idea | Result |
+| :- | :- | :- |
+| A | No axiom in the OWL KB. A Datalog rule reports the profile as an error | **Chosen** |
+| B | `likesFlavour` and `dislikesFlavour` are disjoint properties in the OWL KB | Tested on an in-memory copy of the KB (`evaluation/owl_results.md`, section 7) and rejected: one contradictory profile makes the whole KB inconsistent |
+| C | Leave it to the data: we just never enter such a customer | Nothing checks it. A mistake in `customers.csv` or in Protégé stays hidden |
+
+**Choice:** Option A. No axiom in the OWL KB. The check is done in Datalog only (Part 4, Check 4 of `datalog/drinks.rls`).
+
+**In DL:** option B would be role disjointness, `Dis(likesFlavour, dislikesFlavour)`, which means `likesFlavour ⊓ dislikesFlavour ⊑ ⊥`: no pair (person, flavour) is in both properties. It would be allowed in OWL 2 DL, because both properties are simple (neither one is transitive, has a property chain or has sub-properties; the only chain of the KB is on `hasFlavour`, D10). In Datalog: `error(?P, "likes and dislikes the same flavour: ...") :- likesFlavour(?P, ?F), dislikesFlavour(?P, ?F).`
+
+**Example:** `noor` likes `bitter` and `citrus` in the data. We add `noor dislikesFlavour citrus`:
+
+| Where | Result |
+| :- | :- |
+| OWL test version (the KB plus the axiom, in memory) | HermiT: inconsistent |
+| OWL KB (no axiom) | HermiT: consistent; `noor` simply becomes a `DislikesCitrus` |
+| Datalog (scratch copy of `customers.csv`) | Nemo: one row in `error`: `noor,likes and dislikes the same flavour: citrus`. The answers for the other customers and all CQ answers stay the same. Noor's own answers use the wrong profile: the general rule `fits(noor, D)` drops from 8 drinks to 1 (`na_gin_tonic`), while the class version `fitsByClass(noor, D)` stays at 8, because `DrinkForNoor` does not check dislikes |
+
+On the real data the Datalog `error` stays empty.
+
+**Why:**
+1. With option B, one wrong profile makes the whole KB inconsistent. HermiT then reports an inconsistent ontology and does not classify it, so no competency question gets a meaningful answer, not even the questions about the other customers. For servings this is what we want (D14, CQ6): each serving is tested on a copy of the KB, so an inconsistency points to exactly one wrong serving. A profile is part of the KB itself, so a wrong profile would stop all reasoning. Profiles could also be tested one by one on copies, but this is a design choice: we prefer one Datalog rule that checks every profile.
+2. The KB already uses 6 constructs beyond ALC (`evaluation/owl_results.md`, section 3), so it does not need this one.
+3. Datalog needs only one rule for the same check. A contradictory profile becomes a visible `error` row, like the disjoint classes (D18), and the answers for the other customers stay available. As in D18, the error row stops nothing: the wrong profile is still used for its own customer, so someone must read `errors.csv`.
+
+**Limits:**
+1. The OWL KB accepts a customer who likes and dislikes the same flavour. Only the Datalog check reports it.
+2. Option B would only link `likesFlavour` and `dislikesFlavour`. Liking an ingredient and disliking its flavour would still be allowed, because `likesIngredient` is a different property and no axiom turns a liked ingredient into liked flavours. Tested with HermiT on the test version: `marco` likes `gin` (flavour `herbal`); with `marco dislikesFlavour herbal` added, it stayed consistent and `marco` became a `DislikesHerbal`. The Datalog rule has the same limit.
+3. All CQ answers are the same with and without the axiom (section 7 of `owl_results.md`), and `datalog/compare_owl.py` still gives 29 equal, 4 different.

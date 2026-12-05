@@ -14,6 +14,9 @@ What it does:
      The .ttl file is only read, never written.
   5. Checks the class-level effect of the covering axioms on Ingredient (D21):
      test classes on the KB, and on an in-memory copy without the two axioms.
+  6. Tests the rejected option of D22: the axiom DisjointObjectProperties(likesFlavour,
+     dislikesFlavour) is NOT in the KB. It is added to an in-memory copy only, to compare
+     `noor dislikesFlavour citrus`, the time of the KB and the CQ answers with and without it.
 
 Results go to evaluation/owl_results.md (overwritten on every run).
 """
@@ -49,6 +52,10 @@ GRAPH = rdflib.Graph().parse(KB, format="turtle")
 NT_LINES = sorted(line for line in to_canonical_graph(GRAPH).serialize(format="nt").splitlines() if line.strip())
 NT = ("\n".join(NT_LINES) + "\n").encode("utf-8")
 ORDER_SEEDS = [1, 2, 3, 4, 5]  # fixed shuffles of NT_LINES for the order check (section 2)
+
+# The rejected option of D22 (section 7): the KB plus one triple, in the same sorted order.
+DISJOINT_TRIPLE = f"<{BASE}dislikesFlavour> <{OWL.propertyDisjointWith}> <{BASE}likesFlavour> ."
+NT_WITH_DISJOINT = ("\n".join(sorted(NT_LINES + [DISJOINT_TRIPLE])) + "\n").encode("utf-8")
 
 
 # ----------------------------------------------------------------------------
@@ -128,6 +135,7 @@ def walk(node):
 
 # label -> (how to count it, is it part of ALC)
 # ("p", X): number of triples with predicate X;  ("t", X): number of nodes of rdf:type X
+# a list of such tuples: the sum of their counts
 CONSTRUCTS = {
     "intersection (and)": (("p", OWL.intersectionOf), True),
     "union (or)": (("p", OWL.unionOf), True),
@@ -144,15 +152,19 @@ CONSTRUCTS = {
     "differentFrom / sameAs": (("p", OWL.differentFrom, OWL.sameAs), False),
     "disjointWith (pairs)": (("p", OWL.disjointWith), False),
     "AllDisjointClasses": (("t", OWL.AllDisjointClasses), False),
+    "disjoint object properties": ([("p", OWL.propertyDisjointWith), ("t", OWL.AllDisjointProperties)], False),
     "domain": (("p", RDFS.domain), False),
     "range": (("p", RDFS.range), False),
 }
 # Disjointness, domain and range are axioms that ALC can already express
 # (A and B SubClassOf Nothing, (some R Thing) SubClassOf C, Thing SubClassOf (R only C)).
+# Disjoint object properties are NOT in this set: role disjointness is the R of SROIQ.
 EXPRESSIBLE_IN_ALC = {"disjointWith (pairs)", "AllDisjointClasses", "domain", "range", "unqualified cardinality"}
 
 
 def count_construct(kind, pairs=None):
+    if isinstance(kind, list):
+        return sum(count_construct(k, pairs) for k in kind)
     how, *iris = kind
     if pairs is not None:  # count inside the definitions only
         return sum(1 for p, o in pairs if (how == "p" and p in iris) or (how == "t" and p == RDF.type and o in iris))
@@ -270,6 +282,10 @@ COVERING_TESTS = [
 ]
 
 
+# Disjoint properties (D22): a customer who likes a flavour now also dislikes it.
+DISJOINT_TEST = ("noor", "citrus")
+
+
 def covering_run(remove):
     """One HermiT call with the covering test classes, with or without the covering axioms.
 
@@ -290,11 +306,11 @@ def covering_run(remove):
     return {label: cls not in unsat for label, cls in classes.items()}, len(removed), consistent, seconds
 
 
-def answer_cq(queries):
+def answer_cq(queries, nt=NT):
     """One reasoner call for one CQ: all its query classes in the same fresh copy."""
     def build(onto, e):
         return {label: make(e) for label, make in queries}
-    world, e, classes, consistent, seconds = run(build)
+    world, e, classes, consistent, seconds = run(build, nt=nt)
     answers = {label: members(cls) for label, cls in classes.items()}
     return world, e, classes, answers, consistent, seconds
 
@@ -427,8 +443,10 @@ def main():
               if not alc and n > 0 and label not in EXPRESSIBLE_IN_ALC]
     out(f"1. All of ALC used: **{'yes' if not alc_missing else 'NO, missing: ' + ', '.join(alc_missing)}**")
     out(f"2. Constructs beyond ALC used ({len(beyond)}): {', '.join(beyond)}. "
-        "(`hasValue` is a short form of `some` with a nominal, so a strict count may merge it with nominals.)")
-    out("3. Disjointness, domain and range are also used, but ALC can already express them, "
+        "(`hasValue` is a short form of `some` with a nominal, so a strict count may merge it with nominals. "
+        "Disjoint object properties (role disjointness, the R in SROIQ) were tested and left out of the KB: "
+        "D22, section 7.)")
+    out("3. Class disjointness, domain and range are also used, but ALC can already express them, "
         "so they are not counted as beyond ALC.")
     out("")
 
@@ -439,9 +457,11 @@ def main():
     out("")
     summary = []
     cq_times = {}
+    cq_answers = {}
     for cq, question, queries in CQS:
         world, e, classes, answers, consistent, seconds = answer_cq(queries)
         cq_times[cq] = seconds
+        cq_answers[cq] = answers
         out(f"### {cq}. {question}")
         out("")
         out(f"Reasoner call: {seconds:.2f} s, consistent: {'yes' if consistent else 'NO'}.")
@@ -531,6 +551,67 @@ def main():
                    + "; ".join(f"{label}: {sat_with[label]} / {sat_without[label]}" for label, _ in COVERING_TESTS))
     summary.append(f"Covering test times (median): with {statistics.median(r[3] for r in with_cov):.2f} s, "
                    f"without {statistics.median(r[3] for r in without_cov):.2f} s; stable: {stable}")
+
+    # --- 7: the rejected option of D22 (disjoint properties) ---------------------
+    # The axiom is NOT in the KB. It is added to an in-memory copy (NT_WITH_DISJOINT).
+    def add_dislike(onto, e):
+        e(DISJOINT_TEST[0]).dislikesFlavour.append(e(DISJOINT_TEST[1]))
+
+    fact = f"{DISJOINT_TEST[0]} dislikesFlavour {DISJOINT_TEST[1]}"
+    fact_with = [run(add_dislike, nt=NT_WITH_DISJOINT) for _ in range(3)]
+    fact_without = [run(add_dislike) for _ in range(3)]
+    noor = fact_without[0][1](DISJOINT_TEST[0])
+    noor_types = sorted(c.name for c in noor.is_a if isinstance(c, o2.ThingClass)) if fact_without[0][3] else []
+    kb_with = [run(nt=NT_WITH_DISJOINT) for _ in range(3)]
+    cq_with = {cq: answer_cq(queries, nt=NT_WITH_DISJOINT) for cq, _, queries in CQS}
+    equal = {cq: r[3] == cq_answers[cq] for cq, r in cq_with.items()}
+    verdict = {True: "consistent", False: "**inconsistent**"}
+    stable_d = len({r[3] for r in fact_with}) == 1 and len({r[3] for r in fact_without}) == 1
+    med = lambda rows: statistics.median(r[4] for r in rows)
+
+    out("## 7. Rejected option: disjoint properties (test version, not in the KB)")
+    out("")
+    out("The KB does **not** contain `DisjointObjectProperties(likesFlavour, dislikesFlavour)` (D22). "
+        "Here the axiom is added to an in-memory copy only (one triple, "
+        "`dislikesFlavour owl:propertyDisjointWith likesFlavour`, in the same sorted order). "
+        "\"Without the axiom\" is the KB itself.")
+    out("")
+    out(f"**(a) A contradictory profile.** In the data, `{DISJOINT_TEST[0]}` likes `bitter` and `citrus`. "
+        f"The fact `{fact}` is added to a fresh copy. Three runs each; the results were the same in every run: "
+        f"{'yes' if stable_d else 'NO'}.")
+    out("")
+    out("| Fact added | With the axiom (test version) | Without the axiom (KB) | median s (with / without) |")
+    out("| :- | :- | :- | -: |")
+    out(f"| `{fact}` | {verdict[fact_with[0][3]]} | {verdict[fact_without[0][3]]} | "
+        f"{med(fact_with):.2f} / {med(fact_without):.2f} |")
+    out("")
+    if noor_types:
+        out(f"Without the axiom, the direct named types of `{DISJOINT_TEST[0]}` after reasoning: {names(noor_types)}.")
+        out("")
+    out("**(b) Reasoning time.** The KB without any query class. \"Without the axiom\" repeats the 3 runs "
+        "of section 2.")
+    out("")
+    out("| Reasoner call | Run 1 | Run 2 | Run 3 | median | consistent |")
+    out("| :- | -: | -: | -: | -: | :- |")
+    for name, rows in [("KB with the axiom (test version)", kb_with), ("KB without the axiom", baseline)]:
+        out(f"| {name} | " + " | ".join(f"{r[4]:.2f}" for r in rows)
+            + f" | {med(rows):.2f} | {'yes' if all(r[3] for r in rows) else 'NO'} |")
+    out("")
+    out("**(c) CQ answers.** One call per CQ, as in section 4, on the test version. "
+        f"All answers equal to section 4: **{'yes' if all(equal.values()) else 'NO'}**.")
+    out("")
+    out("| CQ | Answers equal | Seconds without (section 4) | Seconds with the axiom |")
+    out("| :- | :- | -: | -: |")
+    for cq, r in cq_with.items():
+        out(f"| {cq} | {'yes' if equal[cq] else '**NO**'} | {cq_times[cq]:.2f} | {r[5]:.2f} |")
+    out("")
+    summary.append(f"D22 test version ({fact}): with axiom "
+                   f"{'consistent' if fact_with[0][3] else 'INCONSISTENT'}, without axiom "
+                   f"{'consistent' if fact_without[0][3] else 'INCONSISTENT'}; stable: {stable_d}; "
+                   f"noor types without axiom: {', '.join(noor_types) or '-'}")
+    summary.append(f"D22 test version KB time (median): with {med(kb_with):.2f} s, without {med(baseline):.2f} s; "
+                   f"CQ answers equal: {all(equal.values())}; CQ seconds with axiom: "
+                   + ", ".join(f"{cq} {r[5]:.2f}" for cq, r in cq_with.items()))
 
     OUT.write_text("\n".join(md), encoding="utf-8")
 
