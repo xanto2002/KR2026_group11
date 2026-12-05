@@ -202,7 +202,7 @@ Here, `value sweet` refers to the **flavour individual** `sweet` in `flavours.cs
 
 **Question:** how do we stop a drink without ingredients from passing every definition with `only`?
 
-**Choice:** One rule on the class `Drink`: every drink has at least one ingredient | None for our data: every real drink has ingredients
+**Choice:** One rule on the class `Drink`: every drink has at least one ingredient. It changes no answer for our data, because every real drink has ingredients.
 
 **In DL:** `Drink ⊑ ∃hasIngredient.Ingredient`
 
@@ -360,7 +360,7 @@ The list cells are split by four short recursive rules (`toSplit` and `item`, Pa
 | A | "Not alcoholic": `mocktail(D) :- drink(D), hasIngredient(D, _), not alcoholic(D).` (S2 in `discoveries.md`) | An ingredient of unknown alcohol status counts as non-alcoholic |
 | B | "There is no ingredient that is not known to be non-alcoholic", and the drink has at least one ingredient | One helper predicate per definition |
 
-**Choice:** Option B, for `Mocktail` and CQ10 (b). `VeganDrink` becomes "no ingredient is known to be an animal product", with the same existence condition. A warning lists the ingredients of unknown alcohol status or origin.
+**Choice:** Option B, for `Mocktail`, `VeganDrink` and CQ10 (b). `VeganDrink` becomes "there is no ingredient that is not known to be `PlantBased`", with the same existence condition (see the update below). A warning lists the ingredients of unknown alcohol status or origin.
 
 **In Datalog:**
 
@@ -368,8 +368,8 @@ The list cells are split by four short recursive rules (`toSplit` and `item`, Pa
 hasIngredientNotNonAlcoholic(?D) :- hasIngredient(?D, ?I), ~isa(?I, "NonAlcoholicIngredient").
 mocktail(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasIngredientNotNonAlcoholic(?D).
 
-hasAnimalIngredient(?D) :- hasIngredient(?D, ?I), isa(?I, "AnimalProduct").
-veganDrink(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasAnimalIngredient(?D).
+hasIngredientNotPlantBased(?D) :- hasIngredient(?D, ?I), ~isa(?I, "PlantBased").
+veganDrink(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasIngredientNotPlantBased(?D).
 
 alcoholStatusKnown(?I) :- isa(?I, "AlcoholicIngredient").
 alcoholStatusKnown(?I) :- isa(?I, "NonAlcoholicIngredient").
@@ -392,7 +392,7 @@ On the real data both options give the same 9 mocktails, and `warning` is empty.
 3. `hasIngredient(?D, ?I)` in the body is D11 inside the rule: without it, a drink with no recipe rows passes every "for all" (S2 in `discoveries.md`).
 4. The warning makes the assumption visible: when it is empty, the negation gives the same answers as OWL on our data.
 
-**Limit:** `VeganDrink` has the weak point of option A. Test: `mystery_liqueur` with only the type `Liqueur` (D6), in `test_liqueur_drink`. Nemo: vegan. HermiT: not a `VeganDrink` (nothing proves that the liqueur is not an animal product). The warning reports such an ingredient; on the real data it is empty, so CQ3 is equal. A rule like option B ("no ingredient not known to be `PlantBased`") would mirror `Mocktail` (not tested).
+**Update, `VeganDrink`:** the first version used the weaker form of option A for `VeganDrink`: "no ingredient is known to be an animal product" (`hasAnimalIngredient`). Test: `mystery_liqueur` with only the type `Liqueur` (D6), in `test_liqueur_drink` with `lemon_juice`. With that rule Nemo said vegan (24 vegan drinks). HermiT said not a `VeganDrink` (nothing proves that the liqueur is not an animal product). The rule now mirrors `Mocktail` (the code above). In OWL, for an ingredient, "not `AnimalProduct`" is the same as "`PlantBased`": the two classes are disjoint (D6) and the covering axiom `Ingredient ⊑ PlantBased ⊔ AnimalProduct` (D21) says that every ingredient is in one of them. HermiT proves that every `VeganDrink` has only `PlantBased` ingredients (D21, Example). Same test with the new rule: `test_liqueur_drink` is not vegan (23 vegan drinks), as in HermiT. It is still an alcoholic drink, and the warning still lists `mystery_liqueur`. On the real data nothing changed: 23 vegan drinks, `error` and `warning` empty, 29 equal and 4 different.
 
 ## D17. Each defined class is a predicate of its own
 
