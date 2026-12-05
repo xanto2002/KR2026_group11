@@ -388,7 +388,7 @@ On the real data both options give the same 9 mocktails, and `warning` is empty.
 
 **Why:**
 1. Option B keeps the OWL meaning: a drink is a `Mocktail` only when every ingredient is proven non-alcoholic, so an unknown ingredient blocks it.
-2. Option A equals B only if every ingredient is known as alcoholic or non-alcoholic. The OWL KB has no such covering axiom, so A adds an assumption (S4).
+2. Option A equals B only if every ingredient is known as alcoholic or non-alcoholic. When D16 was written the OWL KB had no such covering axiom, so A added an assumption (S4). D21 now adds the covering axiom to the OWL KB, but it only says that each ingredient is one or the other, not which one. So option A still turns "unknown" into "non-alcoholic", and B is still the right translation.
 3. `hasIngredient(?D, ?I)` in the body is D11 inside the rule: without it, a drink with no recipe rows passes every "for all" (idea 3 in `discoveries.md`).
 4. The warning makes the assumption visible: when it is empty, the negation gives the same answers as OWL on our data.
 
@@ -544,3 +544,44 @@ fitsDifference(?P, ?D, "only the DrinkForX class") :- fitsByClass(?P, ?D), ~fits
 **Limits:**
 1. The general rule is our reading of the profiles. Like `DrinkForNoor`, it puts no condition on `NonVegan` or `Drinker`, and "no likes means any taste" is our choice.
 2. The two versions agree on our data only because the classes were written by hand from the same profiles.
+
+## D21. Every ingredient is alcoholic or non-alcoholic, and plant-based or an animal product
+
+**Question:** the KB says that `AlcoholicIngredient` and `NonAlcoholicIngredient` are disjoint, and also `PlantBased` and `AnimalProduct` (D6). It does not say that every ingredient is in one class of each pair. Do we add this, and how?
+
+**Options:**
+
+| Option | Idea | Problem |
+| :- | :- | :- |
+| A | No covering: each ingredient class is placed under one class of each pair by hand (D3, D6) | An ingredient of unknown type is in neither class. The KB uses no `or`, so it does not use all of ALC |
+| B | A covering axiom on both pairs: `Ingredient ⊑ AlcoholicIngredient ⊔ NonAlcoholicIngredient` and `Ingredient ⊑ PlantBased ⊔ AnimalProduct` | It says that one of the two holds, not which one |
+| C | Define `NonAlcoholicIngredient ≡ Ingredient ⊓ ¬AlcoholicIngredient` (and `AnimalProduct` in the same way) | With the disjointness it means the same as B, but it uses `not` instead of `or`, it turns a primitive class into a defined one (against D3), and the choice of which class to define is arbitrary |
+
+**Choice:** Option B, two covering axioms on `Ingredient`. Together with the disjointness, each pair now splits `Ingredient` into two parts: every ingredient is in exactly one class of each pair.
+
+**In DL:**
+1. `Ingredient ⊑ AlcoholicIngredient ⊔ NonAlcoholicIngredient`
+2. `Ingredient ⊑ PlantBased ⊔ AnimalProduct`
+
+In the `.ttl`, both are `rdfs:subClassOf [ rdf:type owl:Class ; owl:unionOf ( ... ) ]` on `:Ingredient`.
+
+**Example:** class-level results from HermiT (`evaluation/owl_results.md`, section 6). Each test class is added to a fresh copy of the KB, and to a copy where the two covering axioms are removed in memory:
+
+| Test class | With covering | Without covering |
+| :- | :- | :- |
+| `Drink and not AlcoholicDrink and not Mocktail` | unsatisfiable | satisfiable |
+| `VeganDrink and not (hasIngredient only PlantBased)` | unsatisfiable | satisfiable |
+
+1. HermiT proves `Drink ⊓ ¬AlcoholicDrink ⊑ Mocktail`. A drink with no alcoholic ingredient has only ingredients that are not alcoholic (`hasIngredient` has range `Ingredient`), and by the covering axiom these are non-alcoholic. `Mocktail and AlcoholicDrink` is unsatisfiable with and without covering (HermiT, same session). So with the covering axiom, `Mocktail ≡ Drink ⊓ ¬AlcoholicDrink`.
+2. In the same way, every `VeganDrink` has only `PlantBased` ingredients.
+3. An unknown ingredient is still not classified. The test drink of S4 (`test_syrup_drink` with `lemon_juice` and `mystery_syrup`, typed only `PlantBased`, with a closure), added in memory: HermiT does not make it a `Mocktail` (types: `VeganDrink`), but it does prove that it is an instance of `AlcoholicDrink or Mocktail`.
+
+**Why:**
+1. The KB used no union, so "all of ALC" failed. It now has 2 unions, and all of ALC is used.
+2. The covering axiom is a design pattern from the lectures. It is the partner of the disjointness that was already there: disjointness says "at most one class of the pair", covering says "at least one".
+3. It states a rule we already followed in the data: every ingredient must be classified one way in each pair.
+4. Datalog has no disjunction, so it cannot state a covering axiom. The warning rule of D16 is the closed world counterpart: it lists every ingredient that is in neither class of a pair. OWL can state the rule but never reports an ingredient that breaks it (under the open world, that ingredient is simply in one of the two, unknown which). Datalog cannot state the rule but can check it.
+
+**Limits:**
+1. It adds no new instance answers for our data, because every ingredient is already typed in both pairs. All CQ answers are the same as before, and `datalog/compare_owl.py` still gives 29 equal, 4 different.
+2. It only matters for ingredients of unknown type and for class-level reasoning (the example above).

@@ -328,7 +328,17 @@
 
 
 ###  http://example.org/kr-group11/drinks#Ingredient
-:Ingredient rdf:type owl:Class .
+:Ingredient rdf:type owl:Class ;
+            rdfs:subClassOf [ rdf:type owl:Class ;
+                              owl:unionOf ( :AlcoholicIngredient
+                                            :NonAlcoholicIngredient
+                                          )
+                            ] ,
+                            [ rdf:type owl:Class ;
+                              owl:unionOf ( :AnimalProduct
+                                            :PlantBased
+                                          )
+                            ] .
 
 
 ###  http://example.org/kr-group11/drinks#Juice
