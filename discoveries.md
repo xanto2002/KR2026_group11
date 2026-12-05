@@ -32,11 +32,82 @@ Surprises from the reasoner: what we expected, what happened, why, and how we fi
 
 **For the comparison with the second formalism:** Datalog uses the **Closed World Assumption**: what is not written is false. There, this problem does not exist and no closure axiom is needed.
 
-*Note: S2 (the empty drink) and S3 (Tom in OWL) are planned and will be added here; the Datalog discoveries start at S4.*
+## S2. "The empty drink is a vegan mocktail"
+
+**What we expected:** with the recipes in a separate file (D12), a cocktail can be added to `cocktails.csv` while its rows in `recipes.csv` are forgotten. Its closure axiom then says that it has no ingredients at all. We expected such an empty drink to be neither a `Mocktail` nor a `VeganDrink`, because nothing is known about it.
+
+**Test setup:** a test drink `new_drink` in `cocktails.csv` with `close = hasIngredient` and no rows in `recipes.csv`. Its closure axiom therefore became `hasIngredient only owl:Nothing`.
+
+**Definitions used:**
+1. `Mocktail` Equivalent To `Drink and (hasIngredient only NonAlcoholicIngredient)`
+2. `VeganDrink` Equivalent To `Drink and (hasIngredient only (not AnimalProduct))`
+
+**What happened:** the queries `Mocktail` and `VeganDrink` (Instances) both returned `new_drink`.
+
+**Why:** `only` means "every ingredient is ...". A drink with no ingredients has no ingredient that breaks this rule, so the condition is true (in logic it is *vacuously* true, like "all the cookies in an empty jar are chocolate cookies"). `only` never requires an ingredient to exist; only `some` does. Compare with S1: there the list of ingredients was not closed, so `only` could not be proven; here the list is closed, but empty, so `only` is proven for every class at once.
+
+**Fix:** every drink must have at least one ingredient: `Drink SubClassOf hasIngredient some Ingredient` (D11).
+
+**Result after the fix:** with `new_drink` still present, the reasoner reported the ontology as **inconsistent**, so the mistake became visible. After removing `new_drink`, the ontology was consistent again, with 9 mocktails and 23 vegan drinks, the same as before the fix.
+
+**Led to:** decision **D11** (see `modelling_decisions.md`).
+
+**Versions:** the test drink was never committed. The fix is commit `568adda`, which adds the D11 axiom to `KnowledgeBase-Drink.ttl` together with this entry (then idea 3) and D11. The KB before the fix is its parent, commit `78d983e`. Re-checked with HermiT (owlready2 0.51, OpenJDK 21.0.1), with `new_drink` and its closure added in memory to each version:
+1. `78d983e` plus `new_drink`: consistent; `new_drink` is a `Mocktail` and a `VeganDrink` (10 mocktails and 24 vegan drinks instead of 9 and 23).
+2. `568adda` plus `new_drink`: **inconsistent**.
+3. Both versions without `new_drink`: consistent, 9 mocktails and 23 vegan drinks.
+
+**For the comparison with the second formalism:** this is a modelling problem, not only an OWL problem. In Datalog, the rule `mocktail(D) :- drink(D), not alcoholic(D).` is also true for a drink with no ingredients, because no alcoholic ingredient is found. The fix there is to require an ingredient in the rule, for example `mocktail(D) :- drink(D), hasIngredient(D, _), not alcoholic(D).`
+
+**Update:** tested in Nemo. The empty drink problem is real in Datalog too, and requiring an ingredient fixes it. But the short rule above is not the same as the OWL `Mocktail` for an ingredient of unknown alcohol status (S4). The Datalog program uses a double negation instead (D16).
+
+## S3. "The drink that fits Tom is invisible"
+
+**What we expected:** Tom (`tom`: `NonDrinker and NonVegan`, `dislikesFlavour sweet`, `dislikesFlavour citrus`) should get `na_gin_tonic` (competency question 9). It is a mocktail, and its only ingredients are `non_alcoholic_gin` (flavour `herbal`) and `tonic_water` (flavour `bitter`): neither sweet nor citrus.
+
+**Queries used** (as temporary classes on copies of the KB):
+1. Drink level: `Mocktail and not (hasFlavour value sweet) and not (hasFlavour value citrus)`. The class `DrinkForTom`, added later, has the same definition.
+2. Ingredient level: `Mocktail and (hasIngredient only (not (hasFlavour value sweet or hasFlavour value citrus)))`. D13 writes it as `Mocktail and (hasIngredient only (hasFlavour only (not {sweet, citrus})))`.
+
+**What happened:** both queries returned nothing. We then tested four set-ups on copies of the KB:
+
+| Set-up | Drink level query | Ingredient level query |
+| :- | :- | :- |
+| A. The KB as it was | empty | empty |
+| B. + closure on the flavours of each ingredient (`hasFlavour only {...}`) | empty | empty |
+| C. + flavour closures + `AllDifferent` on the six flavours | empty | **`na_gin_tonic`** |
+| D. + `AllDifferent` only | empty | empty |
+
+**Why:**
+1. A is empty because of the **Open World Assumption**: the flavour lists of the ingredients are open, so the reasoner cannot prove that `tonic_water` is not also sweet.
+2. B is still empty because OWL has no **unique name assumption**. The six flavours are individuals of the same class, so for the reasoner `herbal` and `sweet` could be the same object.
+3. D is empty because the flavour lists are still open.
+4. The drink level query is always empty: the property chain gives a drink flavours, but never says that these are its only flavours.
+
+**Fix:** set-up C, decision **D13**: a closure on the flavours of every ingredient (`gin`: `hasFlavour only {herbal}`; `hasFlavour only owl:Nothing` for the ingredients without a flavour), plus `AllDifferent(sweet, sour, bitter, citrus, fruity, herbal)`. Commit `438a94b` ("Close ingredient flavour and made flavours diverse").
+
+**Result after the fix:** the ingredient level query returns `na_gin_tonic`. The drink level query stays empty, so the fix works only in part. This is still the state of the KB: in `evaluation/owl_results.md` (CQ9), `DrinkForTom` is empty and the ingredient level query returns `na_gin_tonic`. Questions about disliked flavours must therefore be asked about the ingredients (D13, Limit).
+
+**Led to:** decision **D13** (see `modelling_decisions.md`), and its update to D9.
+
+**Versions:**
+1. Before: commit `fb4473c` (the parent of `438a94b`).
+2. After: commit `438a94b`.
+
+Re-checked with HermiT (owlready2 0.51 with its bundled `HermiT.jar`, OpenJDK 21.0.1, Python 3.13.3, rdflib 7.6.0), both query forms of point 2 as temporary classes, the files themselves not changed:
+
+| Version | Drink level query | Ingredient level query (both forms) |
+| :- | :- | :- |
+| `fb4473c` | empty | empty |
+| `438a94b` | empty | `na_gin_tonic` |
+
+Both versions are consistent, with no unsatisfiable class and 9 mocktails.
+
+**For the comparison with the second formalism:** Datalog finds `na_gin_tonic` for Tom directly, with the one to one translation of the drink level query and no closure at all (S5).
 
 ## S4. "Not alcoholic is not the same as mocktail"
 
-**What we expected:** idea 3 (below) proposed this Datalog rule for mocktails: `mocktail(D) :- drink(D), hasIngredient(D, _), not alcoholic(D).` We expected it to have the same meaning as the OWL definition.
+**What we expected:** S2 (first written as idea 3) proposed this Datalog rule for mocktails: `mocktail(D) :- drink(D), hasIngredient(D, _), not alcoholic(D).` We expected it to have the same meaning as the OWL definition.
 
 **Definition used:** OWL: `Mocktail` Equivalent To `Drink and (hasIngredient only NonAlcoholicIngredient)`. Datalog (Nemo): the short rule above, with `~alcoholicDrink(D)` for "not alcoholic".
 
@@ -54,7 +125,7 @@ Surprises from the reasoner: what we expected, what happened, why, and how we fi
 
 **Result after the fix:** `test_syrup_drink` is not a mocktail, as in HermiT. On the real data there are 9 mocktails and the warning is empty.
 
-**What idea 3 got right (expected, and confirmed):** the empty drink. With only `~alcoholicDrink` in the body (no `hasIngredient`) and no recipe rows for `glass_of_lemon_soda`, Nemo still listed `glass_of_lemon_soda` as a mocktail. With `hasIngredient` in the body it is not, and the D11 check reports it (D18).
+**What S2 got right (expected, and confirmed):** the empty drink. With only `~alcoholicDrink` in the body (no `hasIngredient`) and no recipe rows for `glass_of_lemon_soda`, Nemo still listed `glass_of_lemon_soda` as a mocktail. With `hasIngredient` in the body it is not, and the D11 check reports it (D18).
 
 **Still open:** our `VeganDrink` rule ("no ingredient is known to be an animal product") has the same weak point. Test: `mystery_liqueur` with only the type `Liqueur`, in `test_liqueur_drink`. Nemo: vegan. HermiT: not a `VeganDrink`. The warning "neither plant-based nor animal product" reports such an ingredient; on the real data it is empty, so CQ3 is equal (D16, Limit).
 
@@ -121,7 +192,7 @@ Preferences then follow the signature flavour: liking gin means liking juniper, 
 
 ### 2. "Does adding soda water make a cocktail plain?"
 
-**Status:** a worked logical example and a proposed reasoner test, not an observed reasoner result. The flavour propagation chain is still planned (D10), so there are no before/after ontology tags for this experiment yet.
+**Status:** a worked logical example and a proposed reasoner test, not an observed reasoner result. The flavour propagation chain is now in the KB (D10), but this test has not been run, so there are no before/after ontology tags for it.
 
 **The assumption to test:** the candidate label `plain` for soda water, cream and egg white describes a neutral ingredient. With unrestricted flavour propagation, that label would also transfer to any cocktail containing one of them.
 
@@ -131,32 +202,10 @@ Preferences then follow the signature flavour: liking gin means liking juniper, 
 
 **Why this matters:** "contains a neutral ingredient" does not mean "the whole drink tastes plain". In this example, interpreting the inherited label as the overall taste would be misleading.
 
-**Decision:** we decided to **exclude `plain`** because it does not make sense as a flavour of a drink under this model. The current CSVs already reflect this choice: `plain` is absent from `flavours.csv`, and soda water, cream and egg white have no recorded flavour labels in `ingredients.csv`. Once the chain is implemented, they will contribute no recorded flavour labels, while the drink still inherits the flavours of its other ingredients. Empty cells do not assert that these ingredients have no possible flavours under the Open World Assumption.
+**Decision:** we decided to **exclude `plain`** because it does not make sense as a flavour of a drink under this model. The current CSVs already reflect this choice: `plain` is absent from `flavours.csv`, and soda water, cream and egg white have no recorded flavour labels in `ingredients.csv`. With the chain in the KB, they contribute no flavour labels, while the drink still inherits the flavours of its other ingredients. Empty cells do not assert that these ingredients have no possible flavours under the Open World Assumption. In the KB, D13 later closed them with `hasFlavour only owl:Nothing`, so there they have no flavour.
 
-**Follow-up check:** when D10 is implemented, run the test in a separate ontology with the temporary `plain` assignment, then repeat without that assignment and check that `hasFlavour plain` is no longer inferred. The choice and its limits are documented in D9 and D10 of `modelling_decisions.md`.
+**Follow-up check (not yet run):** run the test in a separate ontology with the temporary `plain` assignment, then repeat without that assignment and check that `hasFlavour plain` is no longer inferred. The choice and its limits are documented in D9 and D10 of `modelling_decisions.md`.
 
 ### 3. "The empty drink is a vegan mocktail"
 
-**Status:** tested with a test drink. The fix is applied to `KnowledgeBase-Drink.ttl` (decision D11).
-
-**The idea:** with the recipes in a separate file, a cocktail can be added to `cocktails.csv` while its rows in `recipes.csv` are forgotten. Its closure axiom then says that it has no ingredients at all. We expected such an empty drink to be neither a Mocktail nor a VeganDrink, because nothing is known about it.
-
-**Test setup:** a test drink `new_drink` in `cocktails.csv` with `close = hasIngredient` and no rows in `recipes.csv`. Its closure axiom therefore became `hasIngredient only owl:Nothing`.
-
-**Definitions used:**
-1. `Mocktail` Equivalent To `Drink and (hasIngredient only NonAlcoholicIngredient)`
-2. `VeganDrink` Equivalent To `Drink and (hasIngredient only (not AnimalProduct))`
-
-**What happened:** the queries `Mocktail` and `VeganDrink` (Instances) both returned `new_drink`.
-
-**Why:** `only` means "every ingredient is ...". A drink with no ingredients has no ingredient that breaks this rule, so the condition is true (in logic it is *vacuously* true, like "all the cookies in an empty jar are chocolate cookies"). `only` never requires an ingredient to exist; only `some` does. Compare with S1: there the list of ingredients was not closed, so `only` could not be proven; here the list is closed, but empty, so `only` is proven for every class at once.
-
-**Fix (decision D11):** every drink must have at least one ingredient: `Drink SubClassOf hasIngredient some Ingredient`.
-
-**Result of the fix:** with `new_drink` still present, the reasoner reported the ontology as **inconsistent**, so the mistake became visible. After removing `new_drink`, the ontology was consistent again, with 9 mocktails and 23 vegan drinks, the same as before the fix.
-
-**Led to:** decision **D11** (see `modelling_decisions.md`).
-
-**For the comparison with the second formalism:** this is a modelling problem, not only an OWL problem. In Datalog, the rule `mocktail(D) :- drink(D), not alcoholic(D).` is also true for a drink with no ingredients, because no alcoholic ingredient is found. The fix there is to require an ingredient in the rule, for example `mocktail(D) :- drink(D), hasIngredient(D, _), not alcoholic(D).`
-
-**Update:** tested in Nemo. The empty drink problem is real in Datalog too, and requiring an ingredient fixes it. But the short rule above is not the same as the OWL `Mocktail` for an ingredient of unknown alcohol status (S4). The Datalog program uses a double negation instead (D16).
+Tested: now discovery **S2** above.

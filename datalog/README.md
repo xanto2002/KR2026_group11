@@ -2,7 +2,7 @@
 
 This folder holds the second formalism of the project: the drinks knowledge base written in Datalog with negation, for the engine [Nemo](https://github.com/knowsys/nemo).
 
-**Status (step 3 of the plan):** facts from the five CSV files, the class hierarchy, the integrity checks, the drink classes, the flavour property chain, the customers with their DrinkForX classes, the serving rules, a general `fits` rule for every customer, and all ten competency questions.
+**Status:** the program has facts from the five CSV files, the class hierarchy, the integrity checks, the drink classes, the flavour property chain, the customers with their DrinkForX classes, the serving rules, a general `fits` rule for every customer, and all ten competency questions.
 
 ## How to run
 
@@ -61,7 +61,7 @@ The program has nine parts:
 
 ## Results and comparison with OWL (HermiT)
 
-The OWL answers come from HermiT (owlready2 0.51) on `KnowledgeBase-Drink.ttl`, in `evaluation/owl_results.md`. The Datalog answers come from `results/`. Every answer set is compared name by name by `compare_owl.py`, not only by size. Its last line: **29 equal, 4 different**. The 4 differences have only two causes (Tom and CQ10 (b)), both explained below.
+The OWL answers come from HermiT (owlready2 0.51) on `KnowledgeBase-Drink.ttl`, in `evaluation/owl_results.md`. The Datalog answers come from `results/`. Every answer set is compared name by name by `compare_owl.py`, not only by size. Its last line: **29 equal, 4 different**. The 4 differences have one cause: the drink flavours are complete under the closed world (see "Tom" below and difference 9). Its symptoms are `DrinkForTom` (empty in OWL, `na_gin_tonic` in Datalog), the two CQ9 lists of customers without a drink (OWL: `tom` and `eva`; Datalog: `eva`), and CQ10 (b) (empty in OWL, `na_gin_tonic` in Datalog).
 
 | CQ | OWL query | OWL (HermiT) | Datalog predicate | Datalog (Nemo) | Same? | Why |
 | :- | :- | :- | :- | :- | :- | :- |
@@ -168,9 +168,9 @@ The query is `cq7_strong_mocktail(?D) :- mocktail(?D), strongDrink(?D).` and its
 
 ## Reasoning times
 
-Command: `python3 datalog/time_runs.py`. A second measurement gave the same medians. The step 2 program was measured the same way on the same machine.
+Command: `python3 datalog/time_runs.py`. A second measurement gave the same medians. The first program (facts and drink classes only) was measured the same way on the same machine.
 
-| Measure | Median of 3 runs (step 3) | Step 2 program, for comparison |
+| Measure | Median of 3 runs (program with flavours and customers) | First program (facts and drink classes), for comparison |
 | :- | -: | -: |
 | Wall clock (whole `nmo` process) | 139 ms | 74 ms |
 | Nemo "Reasoning completed in" (engine total) | 131 ms | 66 ms |
@@ -178,14 +178,14 @@ Command: `python3 datalog/time_runs.py`. A second measurement gave the same medi
 | of which reasoning | 20 ms | 10 ms |
 | of which data export | 2 ms | 0 ms |
 
-1. Nemo derives 1719 facts (769 in step 2).
+1. Nemo derives 1719 facts (769 for the first program). The current program also derives 1719 facts.
 2. Nemo's timing report (`--report time`) calls the "Data import" phase "Reading & Preprocessing". It grew with the size of the program: without the extra CSV file of test servings it takes the same time.
 3. A time per CQ is not meaningful: all the reasoning of all ten CQs together takes 20 ms, and in the timing report no rule takes 1 ms or more.
 4. HermiT needs 1.00 s (median) for the KB alone and 0.84 to 8.22 s per CQ call (`evaluation/owl_results.md`, same machine). The numbers are not directly comparable: the HermiT time includes the start of the Java VM, and HermiT solves a harder problem (open world reasoning over all models, with classification of all classes), while Nemo computes one set of facts.
 
 ## Differences with OWL
 
-Observed in steps 2 and 3. Each point has an example from our data. Experiments with changed data were run on copies of the CSV files in a scratch folder; the real files in `script/` were never changed.
+Observed while building and testing the program. Each point has an example from our data. Experiments with changed data were run on copies of the CSV files in a scratch folder; the real files in `script/` were never changed.
 
 ### 1. Closed world: no closure axioms needed
 
@@ -202,7 +202,7 @@ mocktail(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasIngredientNotNonAlc
 
 `~` is negation as failure: `~A` is true when `A` cannot be derived. This is not the same as the classical `not` of OWL.
 
-**"Not alcoholic" is not the same as "all ingredients non-alcoholic".** `discoveries.md` (idea 3) proposed the shorter rule `mocktail(D) :- drink(D), hasIngredient(D, _), not alcoholic(D).` The two rules differ when an ingredient is neither known as alcoholic nor known as non-alcoholic. Test (scratch copy): an ingredient `mystery_syrup` with only the type `PlantBased`, in a drink `test_syrup_drink` with lemon juice.
+**"Not alcoholic" is not the same as "all ingredients non-alcoholic".** `discoveries.md` (S2, first written as idea 3) proposed the shorter rule `mocktail(D) :- drink(D), hasIngredient(D, _), not alcoholic(D).` The two rules differ when an ingredient is neither known as alcoholic nor known as non-alcoholic. Test (scratch copy): an ingredient `mystery_syrup` with only the type `PlantBased`, in a drink `test_syrup_drink` with lemon juice.
 
 | | `test_syrup_drink` is a mocktail? |
 | :- | :- |
@@ -239,7 +239,7 @@ Tests on scratch copies of `recipes.csv`:
 
 | Change | Datalog result | Comment |
 | :- | :- | :- |
-| All rows of `glass_of_lemon_soda` removed | `error`: "glass_of_lemon_soda, drink without ingredients (D11)"; it is no longer a mocktail or vegan (8 mocktails, 22 vegan drinks) | The D11 check finds the mistake. With the short rule of idea 3 without `hasIngredient` (`~alcoholicDrink` only), Nemo still listed `glass_of_lemon_soda` as a mocktail: the "empty drink" problem of OWL also exists in Datalog |
+| All rows of `glass_of_lemon_soda` removed | `error`: "glass_of_lemon_soda, drink without ingredients (D11)"; it is no longer a mocktail or vegan (8 mocktails, 22 vegan drinks) | The D11 check finds the mistake. With the short rule of S2 without `hasIngredient` (`~alcoholicDrink` only), Nemo still listed `glass_of_lemon_soda` as a mocktail: the "empty drink" problem of OWL also exists in Datalog |
 | Row `gin_tonic,gin` removed | `gin_tonic` becomes a **mocktail** (10 mocktails, 18 alcoholic drinks). No error, no warning | Silent and dangerous: a gin tonic would be offered to Sara |
 | Row `white_russian,cream` removed | `white_russian` becomes **vegan** (24 vegan drinks). No error, no warning | Silent |
 
