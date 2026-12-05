@@ -127,7 +127,7 @@ Both versions are consistent, with no unsatisfiable class and 9 mocktails.
 
 **What S2 got right (expected, and confirmed):** the empty drink. With only `~alcoholicDrink` in the body (no `hasIngredient`) and no recipe rows for `glass_of_lemon_soda`, Nemo still listed `glass_of_lemon_soda` as a mocktail. With `hasIngredient` in the body it is not, and the D11 check reports it (D18).
 
-**Still open:** our `VeganDrink` rule ("no ingredient is known to be an animal product") has the same weak point. Test: `mystery_liqueur` with only the type `Liqueur`, in `test_liqueur_drink`. Nemo: vegan. HermiT: not a `VeganDrink`. The warning "neither plant-based nor animal product" reports such an ingredient; on the real data it is empty, so CQ3 is equal (D16, Limit).
+**Same weak point in `VeganDrink`, now fixed:** our first `VeganDrink` rule ("no ingredient is known to be an animal product") had the same weak point. Test: `mystery_liqueur` with only the type `Liqueur`, in `test_liqueur_drink`. Nemo: vegan. HermiT: not a `VeganDrink`. The rule now mirrors `Mocktail`: "there is no ingredient that is not known to be `PlantBased`" (D16, Update). With it, Nemo says not vegan, as HermiT. The warning "neither plant-based nor animal product" still reports `mystery_liqueur`. On the real data nothing changed: 23 vegan drinks.
 
 **Led to:** decision **D16** (see `modelling_decisions.md`).
 

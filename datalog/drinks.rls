@@ -256,9 +256,16 @@ hasIngredientNotNonAlcoholic(?D) :- hasIngredient(?D, ?I), ~isa(?I, "NonAlcoholi
 mocktail(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasIngredientNotNonAlcoholic(?D).
 
 % VeganDrink ≡ Drink ⊓ ∀hasIngredient.¬AnimalProduct
-% "No ingredient of the drink is (known to be) an animal product".
-hasAnimalIngredient(?D) :- hasIngredient(?D, ?I), isa(?I, "AnimalProduct").
-veganDrink(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasAnimalIngredient(?D).   % D11 as above
+% In OWL, for an ingredient "not AnimalProduct" means the same as "PlantBased":
+% the two classes are disjoint (D6: at most one of the two) and the covering
+% axiom Ingredient ⊑ PlantBased ⊔ AnimalProduct says at least one (D21).
+% HermiT proves it: every VeganDrink has only PlantBased ingredients (D21).
+% So we write it exactly like Mocktail: "there is NO ingredient that is not
+% known to be plant-based". An ingredient of unknown origin blocks the drink,
+% as in OWL. (The weaker "no ingredient known to be an animal product" would
+% call such a drink vegan: the mystery_liqueur test in datalog/README.md.)
+hasIngredientNotPlantBased(?D) :- hasIngredient(?D, ?I), ~isa(?I, "PlantBased").
+veganDrink(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasIngredientNotPlantBased(?D).   % D11 as above
 
 % StrongDrink ≡ Drink ⊓ ≥2 hasIngredient.Spirit
 % Two ingredients that are spirits and have different names. Datalog has the

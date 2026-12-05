@@ -212,7 +212,14 @@ mocktail(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasIngredientNotNonAlc
 
 So our rule keeps the OWL meaning; the short rule turns "unknown" into "non-alcoholic". On the real data both rules give the same 9 mocktails, because every ingredient has a known alcohol status (`warning` is empty).
 
-**Negation as failure can still differ from OWL.** `VeganDrink ≡ Drink ⊓ ∀hasIngredient.¬AnimalProduct` becomes "no ingredient is known to be an animal product". Test (scratch copy): `mystery_liqueur` with only the type `Liqueur` (a liqueur can be plant-based or not, D6), in `test_liqueur_drink` with lemon juice. Nemo: `test_liqueur_drink` is vegan. HermiT: it is an `AlcoholicDrink`, but **not** a `VeganDrink`, because nothing proves that `mystery_liqueur` is not an animal product. Datalog read "not known" as "false". The `warning` check reports such ingredients ("neither plant-based nor animal product"); on the real data it is empty, so CQ3 is equal.
+**The same care is needed for `VeganDrink`.** `VeganDrink ≡ Drink ⊓ ∀hasIngredient.¬AnimalProduct`. Our first rule was "no ingredient is known to be an animal product". Test (scratch copy): `mystery_liqueur` with only the type `Liqueur` (a liqueur can be plant-based or not, D6), in `test_liqueur_drink` with lemon juice. With the first rule, Nemo said `test_liqueur_drink` is vegan. HermiT: it is an `AlcoholicDrink`, but **not** a `VeganDrink`, because nothing proves that `mystery_liqueur` is not an animal product. Datalog read "not known" as "false". The rule now mirrors `Mocktail`:
+
+```
+hasIngredientNotPlantBased(?D) :- hasIngredient(?D, ?I), ~isa(?I, "PlantBased").
+veganDrink(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasIngredientNotPlantBased(?D).
+```
+
+In OWL, for an ingredient, "not `AnimalProduct`" is the same as "`PlantBased`": the classes are disjoint (D6) and the covering axiom `Ingredient ⊑ PlantBased ⊔ AnimalProduct` (D21) puts every ingredient in one of them. With the new rule, Nemo says `test_liqueur_drink` is not vegan, as HermiT (D16, Update). The `warning` check still reports such ingredients ("neither plant-based nor animal product"). On the real data the warning is empty and the answers did not change (23 vegan drinks).
 
 ### 3. Unique names
 
@@ -249,7 +256,7 @@ Under the closed world assumption, a forgotten fact is read as false. In OWL, th
 
 D11 is `Drink ⊑ ∃hasIngredient.Ingredient`: every drink has some ingredient, maybe an unknown one. Plain Datalog cannot invent an unknown object, so in our program D11 is a check (section 4 of the program) plus `hasIngredient(?D, ?I)` in the bodies of `mocktail` and `veganDrink`.
 
-Nemo has an extension beyond plain Datalog: existential rules with `!` variables. Experiment (scratch copy, data with no rows for `glass_of_lemon_soda`): we added `hasIngredient(?D, !I), isa(!I, "Ingredient") :- isa(?D, "Drink").` Nemo invented an unnamed ingredient for `glass_of_lemon_soda` only (the other drinks already have one). Result: the D11 error disappeared, `glass_of_lemon_soda` was not a mocktail (the unknown ingredient is not known to be non-alcoholic), but it **was** vegan (the unknown ingredient is not known to be an animal product), and `warning` counted 2 rows for the unnamed ingredient. This mixes the open world of `∃` with the closed world of `~`. We do not use existential rules in the program.
+Nemo has an extension beyond plain Datalog: existential rules with `!` variables. Experiment (scratch copy, data with no rows for `glass_of_lemon_soda`): we added `hasIngredient(?D, !I), isa(!I, "Ingredient") :- isa(?D, "Drink").` Nemo invented an unnamed ingredient for `glass_of_lemon_soda` only (the other drinks already have one). Result: the D11 error disappeared, `glass_of_lemon_soda` was not a mocktail (the unknown ingredient is not known to be non-alcoholic), and `warning` counted 2 rows for the unnamed ingredient. With the first `VeganDrink` rule it **was** vegan (the unknown ingredient is not known to be an animal product). With the current rule it is not vegan either (the unknown ingredient is not known to be plant-based; 22 vegan drinks). This mixes the open world of `∃` with the closed world of `~`. We do not use existential rules in the program.
 
 ### 8. Class-level reasoning (CQ7)
 
