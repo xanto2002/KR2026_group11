@@ -52,7 +52,7 @@ The program has nine parts:
 1. **Facts.** The five CSV files of `script/` are imported directly with `@import`, the same files that built the OWL KB. Each table is read once and copied into a normal predicate. List cells are split inside Nemo with the string functions `STRBEFORE`, `STRAFTER` and `CONTAINS` ("AnimalProduct and Liqueur" gives two types, "sour;citrus" gives two flavours). No Python generator is needed. The test servings of `test_servings.csv` give `isServed` facts.
 2. **Class hierarchy.** One rule per `rdfs:subClassOf` axiom of `KnowledgeBase-Drink.ttl`, for example `isa(?X, "Spirit") :- isa(?X, "Gin").  % Gin ⊑ Spirit`.
 3. **Property axioms.** One rule per `rdfs:domain` and `rdfs:range` axiom, and one rule for the property chain `hasIngredient o hasFlavour ⊑ hasFlavour` (D10).
-4. **Integrity checks.** Disjoint classes and D11 (every drink has an ingredient) produce rows in `error`, which must be empty. A `warning` lists ingredients whose type is incomplete.
+4. **Integrity checks.** Disjoint classes, D11 (every drink has an ingredient) and a Datalog-only check that nobody likes and dislikes the same flavour (D22: OWL could state it as disjoint properties, but the axiom was left out of the KB) produce rows in `error`, which must be empty. A `warning` lists ingredients whose type is incomplete.
 5. **Drink classes.** `alcoholicDrink`, `mocktail`, `veganDrink`, `strongDrink`, `replacementForGinTonic`, with the same meaning as the OWL definitions.
 6. **Customers.** The six `DislikesX` classes and one rule per `DrinkForX` class (Sara, Marco, Luca, Noor, Tom, Eva, GinLover), collected in one relation `fitsByClass(Person, Drink)`.
 7. **Serving rules (D14) and mistakes (CQ6).** `mistake(Person, Drink, Reason)` for every NonDrinker and Vegan, and the check of the test servings (`servingViolation`, `servingOk`).
@@ -181,7 +181,7 @@ Command: `python3 datalog/time_runs.py`. A second measurement gave the same medi
 1. Nemo derives 1719 facts (769 in step 2).
 2. Nemo's timing report (`--report time`) calls the "Data import" phase "Reading & Preprocessing". It grew with the size of the program: without the extra CSV file of test servings it takes the same time.
 3. A time per CQ is not meaningful: all the reasoning of all ten CQs together takes 20 ms, and in the timing report no rule takes 1 ms or more.
-4. HermiT needs 1.06 s (median) for the KB alone and 1.09 to 2.46 s per CQ call (`evaluation/owl_results.md`). The numbers are not directly comparable: HermiT was measured on another machine, the HermiT time includes the start of the Java VM, and HermiT solves a harder problem (open world reasoning over all models, with classification of all classes), while Nemo computes one set of facts.
+4. HermiT needs 1.00 s (median) for the KB alone and 0.84 to 8.22 s per CQ call (`evaluation/owl_results.md`, same machine). The numbers are not directly comparable: the HermiT time includes the start of the Java VM, and HermiT solves a harder problem (open world reasoning over all models, with classification of all classes), while Nemo computes one set of facts.
 
 ## Differences with OWL
 
