@@ -36,7 +36,7 @@ A modelling decision is a choice where the logic allows more than one valid mode
 **Why:**
 1. We keep the disjointness of Drink and Ingredient (D1).
 2. Every drink works the same way: a drink always has ingredients.
-3. When we add flavours (planned), a property chain `hasIngredient o hasFlavour` will give `glass_of_lemon_soda` the flavours of `lemon_soda` automatically.
+3. The property chain `hasIngredient o hasFlavour ⊑ hasFlavour` (D10, in the KB) gives `glass_of_lemon_soda` the flavours of `lemon_soda` (`sweet` and `citrus`) automatically.
 4. Being an ingredient is a **role**: something a thing does in relation to a drink, not what the thing is.
 
 ## D3. Drink categories are inferred from the ingredients
@@ -49,7 +49,7 @@ A modelling decision is a choice where the logic allows more than one valid mode
 1. Ingredient types are **primitive classes**: we assert their members, with `SubClass Of` (necessary conditions only).
 2. Drink types are **defined classes**: the reasoner classifies the drinks, with `Equivalent To` (necessary and sufficient conditions). Example: `AlcoholicDrink` Equivalent To `Drink and (hasIngredient some AlcoholicIngredient)`.
 
-**Example (Long Island is planned, not yet in the KB):** Long Island has `hasIngredient vodka`, `hasIngredient white_rum`, `hasIngredient gin`, ... and vodka is an `AlcoholicIngredient`, so the reasoner concludes that Long Island is an `AlcoholicDrink`.
+**Example:** `long_island_iced_tea` has `hasIngredient vodka`, `hasIngredient gin`, `hasIngredient rum`, `hasIngredient tequila`, `hasIngredient triple_sec`, `hasIngredient lemon_juice` and `hasIngredient cola` (`script/recipes.csv`). `vodka` is a `Vodka`, so a `Spirit`, so an `AlcoholicIngredient`, and the reasoner concludes that `long_island_iced_tea` is an `AlcoholicDrink`.
 
 **Why:**
 1. One source of truth: "alcoholic or not" is stored only on the ingredient, so drink and ingredient can never disagree.
@@ -79,7 +79,7 @@ A modelling decision is a choice where the logic allows more than one valid mode
 2. `vodka`: type `Vodka`
 3. `Gin` and `Vodka` are disjoint (sibling classes under `Spirit`)
 
-**Why we keep the classes:** disjoint classes make the individuals different. OWL has no **unique name assumption**: without more information, `gin` and `vodka` could be two names for the same object. But `gin` is a `Gin`, `vodka` is a `Vodka`, and the two classes are disjoint, so the reasoner knows they are two different objects. This way `StrongDrink` (planned: at least 2 spirits) will work for a drink like the Vesper (gin, vodka, Lillet) without an extra Different Individuals axiom for the spirits.
+**Why we keep the classes:** disjoint classes make the individuals different. OWL has no **unique name assumption**: without more information, `gin` and `vodka` could be two names for the same object. But `gin` is a `Gin`, `vodka` is a `Vodka`, and the two classes are disjoint, so the reasoner knows they are two different objects. This way `StrongDrink` (`Drink and (hasIngredient min 2 Spirit)`, CQ4) works for `long_island_iced_tea` (vodka, gin, rum, tequila) without an extra Different Individuals axiom for the spirits.
 
 ## D6. Whole ingredient classes are plant-based
 
@@ -123,7 +123,7 @@ A modelling decision is a choice where the logic allows more than one valid mode
 
 **Cost:** each ingredient is written twice (assertion and closure). With 20 to 30 drinks this is repetitive, so it is a good candidate for Cellfie or a script.
 
-## D8. `hasIngredient` has a domain, `hasFlavour` will not
+## D8. `hasIngredient` has a domain, `hasFlavour` does not
 
 **Question:** do we give a domain and a range to our properties?
 
@@ -137,7 +137,7 @@ A modelling decision is a choice where the logic allows more than one valid mode
 
 **Choice:** Option C.
 1. `hasIngredient`: domain `Drink`, range `Ingredient`.
-2. `hasFlavour` (planned): range `Flavour`, no domain.
+2. `hasFlavour`: range `Flavour`, no domain.
 
 **In DL:** `∃hasIngredient.⊤ ⊑ Drink` and `⊤ ⊑ ∀hasIngredient.Ingredient`
 
@@ -194,11 +194,11 @@ Here, `value sweet` refers to the **flavour individual** `sweet` in `flavours.cs
 
 **Simplification (limit of the model):** even a small contribution from one ingredient is sufficient. The reasoner does not calculate the dominant taste, dilution, or whether one flavour masks another. Excluding `plain` (D9) avoids treating the presence of a neutral ingredient as a flavour of the whole drink.
 
-**Status:** the property chain and flavour-based drink classes are **planned**; they are not yet present in `KnowledgeBase-Drink.ttl`. The CSVs provide the ingredient flavour assignments for their implementation.
+**Status:** the property chain is in `KnowledgeBase-Drink.ttl` (on `hasFlavour`). The flavour classes `SweetDrink`, `BitterDrink` and `HerbalDrink` above are **not** in the KB, and no competency question needs them as named classes. CQ5 is answered with a query instead: `Drink and (hasFlavour value bitter) and (hasFlavour value citrus)` (8 drinks, `evaluation/owl_results.md`). The ingredient flavours in the KB came from `ingredients.csv` (D12).
 
 ## D11. Every drink has at least one ingredient
 
-**Origin:** idea 3 in `discoveries.md` ("The empty drink is a vegan mocktail"). A drink whose recipe rows are forgotten gets the closure `hasIngredient only owl:Nothing`, and was then classified as both a `Mocktail` and a `VeganDrink`.
+**Origin:** discovery **S2** in `discoveries.md` ("The empty drink is a vegan mocktail", first written as idea 3). A drink whose recipe rows are forgotten gets the closure `hasIngredient only owl:Nothing`, and was then classified as both a `Mocktail` and a `VeganDrink`.
 
 **Question:** how do we stop a drink without ingredients from passing every definition with `only`?
 
@@ -357,7 +357,7 @@ The list cells are split by four short recursive rules (`toSplit` and `item`, Pa
 
 | Option | Rule | Problem |
 | :- | :- | :- |
-| A | "Not alcoholic": `mocktail(D) :- drink(D), hasIngredient(D, _), not alcoholic(D).` (idea 3 in `discoveries.md`) | An ingredient of unknown alcohol status counts as non-alcoholic |
+| A | "Not alcoholic": `mocktail(D) :- drink(D), hasIngredient(D, _), not alcoholic(D).` (S2 in `discoveries.md`) | An ingredient of unknown alcohol status counts as non-alcoholic |
 | B | "There is no ingredient that is not known to be non-alcoholic", and the drink has at least one ingredient | One helper predicate per definition |
 
 **Choice:** Option B, for `Mocktail` and CQ10 (b). `VeganDrink` becomes "no ingredient is known to be an animal product", with the same existence condition. A warning lists the ingredients of unknown alcohol status or origin.
@@ -389,7 +389,7 @@ On the real data both options give the same 9 mocktails, and `warning` is empty.
 **Why:**
 1. Option B keeps the OWL meaning: a drink is a `Mocktail` only when every ingredient is proven non-alcoholic, so an unknown ingredient blocks it.
 2. Option A equals B only if every ingredient is known as alcoholic or non-alcoholic. When D16 was written the OWL KB had no such covering axiom, so A added an assumption (S4). D21 now adds the covering axiom to the OWL KB, but it only says that each ingredient is one or the other, not which one. So option A still turns "unknown" into "non-alcoholic", and B is still the right translation.
-3. `hasIngredient(?D, ?I)` in the body is D11 inside the rule: without it, a drink with no recipe rows passes every "for all" (idea 3 in `discoveries.md`).
+3. `hasIngredient(?D, ?I)` in the body is D11 inside the rule: without it, a drink with no recipe rows passes every "for all" (S2 in `discoveries.md`).
 4. The warning makes the assumption visible: when it is empty, the negation gives the same answers as OWL on our data.
 
 **Limit:** `VeganDrink` has the weak point of option A. Test: `mystery_liqueur` with only the type `Liqueur` (D6), in `test_liqueur_drink`. Nemo: vegan. HermiT: not a `VeganDrink` (nothing proves that the liqueur is not an animal product). The warning reports such an ingredient; on the real data it is empty, so CQ3 is equal. A rule like option B ("no ingredient not known to be `PlantBased`") would mirror `Mocktail` (not tested).
