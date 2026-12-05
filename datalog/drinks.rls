@@ -1,12 +1,17 @@
 % =====================================================================
 % Drinks knowledge base of group 11: Datalog version (engine: Nemo 0.10.1)
 %
-% Part 1  Facts: the five CSV files of script/ (the same files that built the OWL KB)
+% Part 1  Facts: the five CSV files of script/ (the same files that built the OWL KB),
+%         plus the test servings of datalog/test_servings.csv (CQ6)
 % Part 2  The class hierarchy of KnowledgeBase-Drink.ttl (one rule per axiom)
-% Part 3  Domain and range axioms of the properties
+% Part 3  Property axioms: domain, range and the flavour property chain (D10)
 % Part 4  Integrity checks: disjoint classes and D11 (result "error" must be empty)
-% Part 5  The drink classes: AlcoholicDrink, Mocktail, VeganDrink, StrongDrink
-% Part 6  Competency questions CQ3, CQ4, CQ7 and the exported results
+% Part 5  The drink classes: AlcoholicDrink, Mocktail, VeganDrink, StrongDrink,
+%         ReplacementForGinTonic
+% Part 6  Customers: the DislikesX classes and the DrinkForX classes of the .ttl
+% Part 7  Serving rules (D14) and mistakes (CQ6)
+% Part 8  Beyond OWL: one general rule fits(Person, Drink) for every customer
+% Part 9  Competency questions CQ1 to CQ10 and the exported results
 %
 % Run from the project root (see datalog/README.md):
 %   ~/.local/bin/nmo -I . -D datalog/results -o datalog/drinks.rls
@@ -69,7 +74,18 @@ hasFlavour(?Ingr, ?Flavour)  :- item("hasFlavour", ?Ingr, ?Flavour). % ingredien
 likesIngredient(?P, ?Ingr)   :- item("likesIngredient", ?P, ?Ingr).
 likesFlavour(?P, ?Flavour)   :- item("likesFlavour", ?P, ?Flavour).
 dislikesFlavour(?P, ?Flavour):- item("dislikesFlavour", ?P, ?Flavour).
-% Flavours and customers are imported now and used in the next step.
+% Example: the row "tom,NonDrinker and NonVegan,,,sweet;citrus" gives
+% isa(tom, NonDrinker), isa(tom, NonVegan), dislikesFlavour(tom, sweet)
+% and dislikesFlavour(tom, citrus).
+
+% Test servings for CQ6 (not part of the KB data: customers.csv has no
+% servings). They are the same 7 servings that evaluation/owl_cqs.py adds,
+% one at a time, to the OWL KB. The table is read once and copied into a
+% normal predicate, like the five tables above. See Part 7 for why they
+% can all be loaded together here.
+@import testServingsCsv :- csv{resource="datalog/test_servings.csv", format=(string, string), ignore_headers=true}.
+servingRow(?Person, ?Drink) :- testServingsCsv(?Person, ?Drink).
+isServed(?Person, ?Drink)   :- servingRow(?Person, ?Drink).
 
 
 % ---------------------------------------------------------------------
@@ -119,14 +135,16 @@ isa(?X, "Person") :- isa(?X, "NonVegan").    % NonVegan ⊑ Person
 % Not translated here:
 % 1. AlcoholicDrink, Mocktail, VeganDrink ⊑ Drink: true by construction,
 %    because every rule of Part 5 has isa(?D, "Drink") in its body.
-% 2. Dislikes... ⊑ Person, the customer drink classes, NonDrinker ⊑ ∀isServed.Mocktail
-%    and Vegan ⊑ ∀isServed.VeganDrink: next step (customers).
-% 3. Drink ⊑ ∃hasIngredient.Ingredient (D11): an existential axiom. A Datalog
+% 2. DislikesX ⊑ Person: true by construction (Part 6, isa(?P, "Person") in the body).
+% 3. NonDrinker ⊑ ∀isServed.Mocktail and Vegan ⊑ ∀isServed.VeganDrink (D14):
+%    these are rules about what may be served, so they become checks (Part 7).
+% 4. Drink ⊑ ∃hasIngredient.Ingredient (D11): an existential axiom. A Datalog
 %    rule cannot invent an unknown ingredient, so D11 becomes a check (Part 4).
 
 
 % ---------------------------------------------------------------------
-% Part 3. Domain and range axioms (rdfs:domain, rdfs:range)
+% Part 3. Property axioms: domain, range (rdfs:domain, rdfs:range) and the
+%         property chain of hasFlavour (D10)
 % ---------------------------------------------------------------------
 % "hasIngredient has domain Drink" means: whoever has an ingredient is a Drink.
 isa(?D, "Drink")      :- hasIngredient(?D, ?I).    % hasIngredient rdfs:domain Drink
@@ -138,7 +156,19 @@ isa(?P, "Person")     :- likesFlavour(?P, ?F).     % likesFlavour rdfs:domain Pe
 isa(?F, "Flavour")    :- likesFlavour(?P, ?F).     % likesFlavour rdfs:range Flavour
 isa(?P, "Person")     :- dislikesFlavour(?P, ?F).  % dislikesFlavour rdfs:domain Person
 isa(?F, "Flavour")    :- dislikesFlavour(?P, ?F).  % dislikesFlavour rdfs:range Flavour
-% isServed (domain Person, range Drink) has no facts in the CSV files: next step.
+isa(?P, "Person")     :- isServed(?P, ?D).         % isServed rdfs:domain Person
+isa(?D, "Drink")      :- isServed(?P, ?D).         % isServed rdfs:range Drink
+
+% Property chain  hasIngredient o hasFlavour ⊑ hasFlavour  (D10)
+% "If a drink has an ingredient and that ingredient has a flavour, the drink
+% has that flavour." The chain becomes one rule with a join on ?I.
+% The ingredient flavours stay exactly as imported (Part 1); this rule only
+% ADDS flavours to the drinks. Example: na_gin_tonic has tonic_water, which
+% is bitter, so hasFlavour(na_gin_tonic, bitter).
+hasFlavour(?D, ?F) :- hasIngredient(?D, ?I), hasFlavour(?I, ?F).
+% Under the closed world assumption the flavours derived here are ALL the
+% flavours of the drink. In OWL the chain only adds flavours and never says
+% "these are its only flavours" (D13, Limit). This is the key to Tom (CQ9).
 
 
 % ---------------------------------------------------------------------
@@ -230,39 +260,276 @@ strongDrink(?D) :- isa(?D, "Drink"),
                    ?S1 != ?S2.
 
 
+% ReplacementForGinTonic ≡ Mocktail ⊓ ∃hasIngredient.(NonAlcoholicSpirit ⊓
+%     ∃hasFlavour.(∃hasFlavour⁻.(Spirit ⊓ ∃hasIngredient⁻.{gin_tonic})))
+% Read from the inside out: S is a spirit of the gin tonic, F is a flavour of
+% S, N is a non-alcoholic spirit with flavour F, and N is in the mocktail D.
+% An inverse property (hasFlavour⁻, hasIngredient⁻) needs no special
+% construct in Datalog: we just swap the two arguments of the predicate.
+replacementForGinTonic(?D) :- mocktail(?D),
+                              hasIngredient(?D, ?N), isa(?N, "NonAlcoholicSpirit"),
+                              hasFlavour(?N, ?F),
+                              hasFlavour(?S, ?F), isa(?S, "Spirit"),
+                              hasIngredient("gin_tonic", ?S).
+
+
 % ---------------------------------------------------------------------
-% Part 6. Competency questions and results
+% Part 6. Customers: the classes of the .ttl, one rule per definition
 % ---------------------------------------------------------------------
+% The customer types (NonDrinker, Vegan, ...) and likesIngredient,
+% likesFlavour, dislikesFlavour come from customers.csv (Part 1).
+
+% DislikesX ≡ Person ⊓ ∃dislikesFlavour.{x}  (hasValue): six classes.
+% A hasValue restriction becomes a constant in the body.
+isa(?P, "DislikesSweet")  :- isa(?P, "Person"), dislikesFlavour(?P, "sweet").
+isa(?P, "DislikesSour")   :- isa(?P, "Person"), dislikesFlavour(?P, "sour").
+isa(?P, "DislikesBitter") :- isa(?P, "Person"), dislikesFlavour(?P, "bitter").
+isa(?P, "DislikesCitrus") :- isa(?P, "Person"), dislikesFlavour(?P, "citrus").
+isa(?P, "DislikesFruity") :- isa(?P, "Person"), dislikesFlavour(?P, "fruity").
+isa(?P, "DislikesHerbal") :- isa(?P, "Person"), dislikesFlavour(?P, "herbal").
+% As in OWL, no other rule uses these classes (D14, Limit 3). The general
+% rule of Part 8 uses dislikesFlavour directly.
+
+% The DrinkForX classes. Each one is written for ONE customer, with the
+% customer's name as a constant, exactly like the OWL class.
+
+% DrinkForSara ≡ Mocktail ⊓ VeganDrink
+drinkForSara(?D) :- mocktail(?D), veganDrink(?D).
+
+% DrinkForMarco ≡ Drink ⊓ ∃hasFlavour.(∃hasFlavour⁻.(∃likesIngredient⁻.{marco}))
+% "The drink has a flavour F, and F is a flavour of something X that Marco
+% likes." Marco likes gin, gin is herbal, so: the herbal drinks.
+% hasFlavour⁻ and likesIngredient⁻ are the same predicates with the
+% arguments swapped: hasFlavour(?X, ?F) and likesIngredient("marco", ?X).
+drinkForMarco(?D) :- isa(?D, "Drink"), hasFlavour(?D, ?F),
+                     hasFlavour(?X, ?F), likesIngredient("marco", ?X).
+
+% DrinkForLuca ≡ VeganDrink ⊓ ∃hasFlavour.(∃hasFlavour⁻.(∃likesIngredient⁻.{luca}))
+% Same as Marco, but the drink must also be vegan.
+drinkForLuca(?D) :- veganDrink(?D), hasFlavour(?D, ?F),
+                    hasFlavour(?X, ?F), likesIngredient("luca", ?X).
+
+% DrinkForNoor ≡ Mocktail ⊓ ∃hasFlavour.(∃likesFlavour⁻.{noor})
+% A mocktail with at least one flavour that Noor likes (citrus or bitter).
+drinkForNoor(?D) :- mocktail(?D), hasFlavour(?D, ?F), likesFlavour("noor", ?F).
+
+% DrinkForTom ≡ Mocktail ⊓ ¬∃hasFlavour.{citrus} ⊓ ¬∃hasFlavour.{sweet}
+% The OWL complement (¬) becomes negation as failure (~): "it cannot be
+% derived that the drink is citrus". The drink flavours are the ones of
+% the property chain (Part 3), which under the closed world are complete.
+drinkForTom(?D) :- mocktail(?D), ~hasFlavour(?D, "citrus"), ~hasFlavour(?D, "sweet").
+
+% DrinkForEva ≡ Mocktail ⊓ ¬∃hasFlavour.{bitter} ⊓ ¬∃hasFlavour.{sweet}
+drinkForEva(?D) :- mocktail(?D), ~hasFlavour(?D, "bitter"), ~hasFlavour(?D, "sweet").
+
+% DrinkForGinLover ≡ Drink ⊓ ∃hasFlavour.(∃hasFlavour⁻.{gin})  (CQ8)
+% A drink that shares at least one flavour with gin. Not a customer of the
+% data: a class for "someone who likes gin".
+drinkForGinLover(?D) :- isa(?D, "Drink"), hasFlavour(?D, ?F), hasFlavour("gin", ?F).
+
+% The six classes as ONE relation, so that CQ9 can ask "which customer has
+% no drink?" and Part 8 can compare them with the general rule.
+fitsByClass("sara", ?D)  :- drinkForSara(?D).
+fitsByClass("marco", ?D) :- drinkForMarco(?D).
+fitsByClass("luca", ?D)  :- drinkForLuca(?D).
+fitsByClass("noor", ?D)  :- drinkForNoor(?D).
+fitsByClass("tom", ?D)   :- drinkForTom(?D).
+fitsByClass("eva", ?D)   :- drinkForEva(?D).
+
+
+% ---------------------------------------------------------------------
+% Part 7. Serving rules (D14) and mistakes (CQ6)
+% ---------------------------------------------------------------------
+% OWL (D14):  NonDrinker ⊑ ∀isServed.Mocktail   and   Vegan ⊑ ∀isServed.VeganDrink
+% mistake(P, D, Reason): serving drink D to customer P breaks one of these
+% rules. It is computed for EVERY drink and every NonDrinker and Vegan
+% customer, whether or not the drink was served.
+
+% NonDrinker ⊑ ∀isServed.Mocktail: a drink that is not a mocktail.
+% On our data "not a mocktail" means "has an alcoholic ingredient", because
+% every ingredient has a known alcohol status (warning is empty).
+mistake(?P, ?D, "alcohol")        :- isa(?P, "NonDrinker"), isa(?D, "Drink"), ~mocktail(?D).
+% Vegan ⊑ ∀isServed.VeganDrink: a drink that is not vegan.
+mistake(?P, ?D, "animal product") :- isa(?P, "Vegan"), isa(?D, "Drink"), ~veganDrink(?D).
+% The same pair without the reason (needed for negation in Part 8 and CQ6).
+isMistake(?P, ?D) :- mistake(?P, ?D, ?Reason).
+
+% The check on the actual servings (the test servings of Part 1).
+% In OWL a wrong serving makes the whole KB inconsistent, so each test had
+% to be run alone on a fresh copy. In Datalog a wrong serving is only a row
+% in servingViolation: the other answers do not change, so all 7 tests are
+% loaded together. They are reported here and NOT in "error", because
+% "error" means "the KB data is wrong", while a violation means "a serving
+% breaks a rule". So "error" stays empty on the real data.
+servingViolation(?P, ?D, ?Reason) :- isServed(?P, ?D), mistake(?P, ?D, ?Reason).
+servedWrong(?P, ?D) :- servingViolation(?P, ?D, ?Reason).
+servingOk(?P, ?D)   :- isServed(?P, ?D), ~servedWrong(?P, ?D).
+% The rules only CHECK: they go from isServed to a violation, never back.
+% Serving the negroni to Sara does not make the negroni a mocktail.
+
+
+% ---------------------------------------------------------------------
+% Part 8. Beyond OWL: one general rule fits(Person, Drink)
+% ---------------------------------------------------------------------
+% D14: "an OWL class cannot take the customer as a parameter", so OWL needs
+% one DrinkForX class per customer, written by hand from the profile. In
+% Datalog a rule can have the customer as a variable ?P. The rule below
+% works for every customer, also customers added later, straight from the
+% profile in customers.csv:
+%   1. non-drinker  -> mocktail       } both: serving it is not a mistake
+%   2. vegan        -> vegan drink    } (Part 7)
+%   3. dislikes     -> the drink has no disliked flavour
+%   4. likes        -> the drink has a liked flavour, or a flavour of a liked
+%                      ingredient (as in DrinkForMarco); no likes -> any taste
+
+% The drink has a flavour that the customer dislikes.
+dislikedTaste(?P, ?D) :- dislikesFlavour(?P, ?F), isa(?D, "Drink"), hasFlavour(?D, ?F).
+
+% The drink has a flavour that the customer likes, directly or through a
+% liked ingredient (Marco and Luca like gin, so they like herbal drinks).
+likedTaste(?P, ?D) :- likesFlavour(?P, ?F), isa(?D, "Drink"), hasFlavour(?D, ?F).
+likedTaste(?P, ?D) :- likesIngredient(?P, ?I), hasFlavour(?I, ?F),
+                      isa(?D, "Drink"), hasFlavour(?D, ?F).
+
+% A customer with no likes at all accepts any taste.
+hasLikes(?P) :- likesFlavour(?P, ?F).
+hasLikes(?P) :- likesIngredient(?P, ?I).
+tasteOk(?P, ?D) :- likedTaste(?P, ?D).
+tasteOk(?P, ?D) :- isa(?P, "Person"), isa(?D, "Drink"), ~hasLikes(?P).
+
+% The general rule.
+fits(?P, ?D) :- tasteOk(?P, ?D), ~isMistake(?P, ?D), ~dislikedTaste(?P, ?D).
+
+% Where do the general rule and the per-customer classes disagree?
+% (Empty on our data, see README.)
+fitsDifference(?P, ?D, "only the general rule") :- fits(?P, ?D), ~fitsByClass(?P, ?D).
+fitsDifference(?P, ?D, "only the DrinkForX class") :- fitsByClass(?P, ?D), ~fits(?P, ?D).
+
+
+% ---------------------------------------------------------------------
+% Part 9. Competency questions and results
+% ---------------------------------------------------------------------
+% CQ1: Which drinks can Sara drink?  (DrinkForSara)
+cq1_sara(?D) :- drinkForSara(?D).
+
+% CQ2: Which drinks fit both Marco and Sara?  (DrinkForMarco ⊓ DrinkForSara)
+cq2_marco_and_sara(?D) :- drinkForMarco(?D), drinkForSara(?D).
+
 % CQ3: Which drinks are vegan?
 cq3_vegan(?D) :- veganDrink(?D).
 
 % CQ4: Which drinks are strong (at least two different spirits)?
 cq4_strong(?D) :- strongDrink(?D).
 
+% CQ5: Which drinks have both a citrus and a bitter taste?
+% (OWL query: Drink ⊓ ∃hasFlavour.{bitter} ⊓ ∃hasFlavour.{citrus})
+cq5_bitter_citrus(?D) :- isa(?D, "Drink"), hasFlavour(?D, "bitter"), hasFlavour(?D, "citrus").
+
+% CQ6: Is it a mistake to serve this drink to Sara?
+% (a) Every mistake, for every NonDrinker and Vegan customer, with the reason.
+cq6_mistake(?P, ?D, ?Reason) :- mistake(?P, ?D, ?Reason).
+% (b) Sara only: the drinks that are a mistake, and the safe drinks.
+cq6_sara_mistake(?D) :- isMistake("sara", ?D).
+cq6_sara_safe(?D)    :- isa(?D, "Drink"), ~isMistake("sara", ?D).
+% (c) The test servings: servingViolation and servingOk (Part 7).
+
 % CQ7: Can a mocktail be strong?
 % This only asks: is there a drink IN OUR DATA that is both? An empty answer
 % means "none of our 28 drinks", not "impossible" (see README, CQ7).
 cq7_strong_mocktail(?D) :- mocktail(?D), strongDrink(?D).
 
+% CQ8: Which drinks would a customer who likes gin enjoy, based on the
+% flavours of gin?  (DrinkForGinLover)
+cq8_gin_lover(?D) :- drinkForGinLover(?D).
+
+% CQ9: Is there a customer for whom no drink fits?
+% "No drink fits P" is negation over a projection: first hasFit(P) forgets
+% the drink, then ~hasFit(P) says "there is no drink at all for P".
+% (Safe Datalog: every variable of a negated atom must also occur in a
+% positive atom, so ~fits(?P, ?D) needs this helper predicate.)
+% (In OWL this question was answered only by looking at which DrinkForX
+% classes are empty; a DL class cannot say "no drink exists for P".)
+% (a) With the per-customer classes of Part 6.
+hasFitByClass(?P) :- fitsByClass(?P, ?D).
+cq9_no_fit_by_class(?P) :- isa(?P, "Person"), ~hasFitByClass(?P).
+% (b) With the general rule of Part 8.
+hasFit(?P) :- fits(?P, ?D).
+cq9_no_fit(?P) :- isa(?P, "Person"), ~hasFit(?P).
+% (c) Why does no drink fit Eva? The mocktails with a flavour Eva dislikes
+% (dislikedTaste, Part 8). If this lists every mocktail, nothing is left.
+cq9_eva_disliked_mocktail(?D) :- mocktail(?D), dislikedTaste("eva", ?D).
+
+% CQ10: Which non-alcoholic drink could replace a gin tonic?
+cq10_replacement(?D) :- replacementForGinTonic(?D).
+% The two extra queries of the OWL report table, on the drink flavours:
+% (a) a mocktail that shares a flavour with the gin tonic,
+%     Mocktail ⊓ ∃hasFlavour.(∃hasFlavour⁻.{gin_tonic})
+cq10_shares_flavour(?D) :- mocktail(?D), hasFlavour(?D, ?F), hasFlavour("gin_tonic", ?F).
+% (b) a mocktail with ONLY flavours of the gin tonic,
+%     Mocktail ⊓ ∀hasFlavour.(∃hasFlavour⁻.{gin_tonic}), written as a double
+%     negation like Mocktail in Part 5.
+hasFlavourNotOfGinTonic(?D) :- hasFlavour(?D, ?F), ~hasFlavour("gin_tonic", ?F).
+cq10_only_its_flavours(?D) :- mocktail(?D), ~hasFlavourNotOfGinTonic(?D).
+% Note: a mocktail with no flavour at all would also be in (b), as with
+% "only" in OWL. None of our drinks is without flavour.
+
+% The flavours of the drinks (from the property chain), for checking.
+drinkFlavour(?D, ?F) :- isa(?D, "Drink"), hasFlavour(?D, ?F).
+
 % Number of answers per question, to compare with HermiT at a glance.
-summary("drinks", #count(?D))              :- isa(?D, "Drink").
-summary("alcoholic drinks", #count(?D))    :- alcoholicDrink(?D).
-summary("mocktails", #count(?D))           :- mocktail(?D).
-summary("CQ3 vegan drinks", #count(?D))    :- cq3_vegan(?D).
-summary("CQ4 strong drinks", #count(?D))   :- cq4_strong(?D).
-summary("CQ7 strong mocktails", #count(?D)):- cq7_strong_mocktail(?D).
-summary("errors", #count(?X, ?P))          :- error(?X, ?P).
-summary("warnings", #count(?X, ?P))        :- warning(?X, ?P).
+summary("drinks", #count(?D))                    :- isa(?D, "Drink").
+summary("alcoholic drinks", #count(?D))          :- alcoholicDrink(?D).
+summary("mocktails", #count(?D))                 :- mocktail(?D).
+summary("CQ1 drinks for Sara", #count(?D))       :- cq1_sara(?D).
+summary("CQ2 drinks for Marco and Sara", #count(?D)) :- cq2_marco_and_sara(?D).
+summary("CQ3 vegan drinks", #count(?D))          :- cq3_vegan(?D).
+summary("CQ4 strong drinks", #count(?D))         :- cq4_strong(?D).
+summary("CQ5 bitter and citrus drinks", #count(?D)) :- cq5_bitter_citrus(?D).
+summary("CQ6 mistakes (all customers)", #count(?P, ?D, ?R)) :- cq6_mistake(?P, ?D, ?R).
+summary("CQ6 mistake drinks for Sara", #count(?D)) :- cq6_sara_mistake(?D).
+summary("CQ6 safe drinks for Sara", #count(?D))  :- cq6_sara_safe(?D).
+summary("CQ6 test servings", #count(?P, ?D))     :- isServed(?P, ?D).
+summary("CQ6 serving violations", #count(?P, ?D, ?R)) :- servingViolation(?P, ?D, ?R).
+summary("CQ7 strong mocktails", #count(?D))      :- cq7_strong_mocktail(?D).
+summary("CQ8 drinks for a gin lover", #count(?D)) :- cq8_gin_lover(?D).
+summary("CQ9 customers without a drink (classes)", #count(?P)) :- cq9_no_fit_by_class(?P).
+summary("CQ9 customers without a drink (general rule)", #count(?P)) :- cq9_no_fit(?P).
+summary("CQ9 mocktails with a flavour Eva dislikes", #count(?D)) :- cq9_eva_disliked_mocktail(?D).
+summary("CQ10 replacements for gin tonic", #count(?D)) :- cq10_replacement(?D).
+summary("fits by class", #count(?P, ?D))         :- fitsByClass(?P, ?D).
+summary("fits by general rule", #count(?P, ?D))  :- fits(?P, ?D).
+summary("fits differences", #count(?P, ?D, ?W))  :- fitsDifference(?P, ?D, ?W).
+summary("errors", #count(?X, ?P))                :- error(?X, ?P).
+summary("warnings", #count(?X, ?P))              :- warning(?X, ?P).
 
 % The files are written to datalog/results/ (option -D of nmo).
 % format=(string, ...) writes plain text instead of quoted string literals.
 % An aggregate over an empty set gives no line: a missing summary line means 0.
-@export summary             :- csv{resource="summary.csv", format=(string, int)}.
-@export alcoholicDrink      :- csv{resource="alcoholic_drinks.csv", format=(string)}.
-@export mocktail            :- csv{resource="mocktails.csv", format=(string)}.
-@export cq3_vegan           :- csv{resource="cq3_vegan.csv", format=(string)}.
-@export cq4_strong          :- csv{resource="cq4_strong.csv", format=(string)}.
-@export cq7_strong_mocktail :- csv{resource="cq7_strong_mocktail.csv", format=(string)}.
-@export error               :- csv{resource="errors.csv", format=(string, string)}.
-@export warning             :- csv{resource="warnings.csv", format=(string, string)}.
-@export isa                 :- csv{resource="isa.csv", format=(string, string)}.
+@export summary                :- csv{resource="summary.csv", format=(string, int)}.
+@export alcoholicDrink         :- csv{resource="alcoholic_drinks.csv", format=(string)}.
+@export mocktail               :- csv{resource="mocktails.csv", format=(string)}.
+@export drinkFlavour           :- csv{resource="drink_flavours.csv", format=(string, string)}.
+@export cq1_sara               :- csv{resource="cq1_sara.csv", format=(string)}.
+@export cq2_marco_and_sara     :- csv{resource="cq2_marco_and_sara.csv", format=(string)}.
+@export cq3_vegan              :- csv{resource="cq3_vegan.csv", format=(string)}.
+@export cq4_strong             :- csv{resource="cq4_strong.csv", format=(string)}.
+@export cq5_bitter_citrus      :- csv{resource="cq5_bitter_citrus.csv", format=(string)}.
+@export cq6_mistake            :- csv{resource="cq6_mistakes.csv", format=(string, string, string)}.
+@export cq6_sara_mistake       :- csv{resource="cq6_sara_mistake.csv", format=(string)}.
+@export cq6_sara_safe          :- csv{resource="cq6_sara_safe.csv", format=(string)}.
+@export servingViolation       :- csv{resource="serving_violations.csv", format=(string, string, string)}.
+@export servingOk              :- csv{resource="serving_ok.csv", format=(string, string)}.
+@export cq7_strong_mocktail    :- csv{resource="cq7_strong_mocktail.csv", format=(string)}.
+@export cq8_gin_lover          :- csv{resource="cq8_gin_lover.csv", format=(string)}.
+@export cq9_no_fit_by_class    :- csv{resource="cq9_no_fit_by_class.csv", format=(string)}.
+@export cq9_no_fit             :- csv{resource="cq9_no_fit.csv", format=(string)}.
+@export cq9_eva_disliked_mocktail :- csv{resource="cq9_eva_disliked_mocktail.csv", format=(string)}.
+@export cq10_replacement       :- csv{resource="cq10_replacement.csv", format=(string)}.
+@export cq10_shares_flavour    :- csv{resource="cq10_shares_flavour.csv", format=(string)}.
+@export cq10_only_its_flavours :- csv{resource="cq10_only_its_flavours.csv", format=(string)}.
+@export fitsByClass            :- csv{resource="fits_by_class.csv", format=(string, string)}.
+@export fits                   :- csv{resource="fits.csv", format=(string, string)}.
+@export fitsDifference         :- csv{resource="fits_differences.csv", format=(string, string, string)}.
+@export error                  :- csv{resource="errors.csv", format=(string, string)}.
+@export warning                :- csv{resource="warnings.csv", format=(string, string)}.
+@export isa                    :- csv{resource="isa.csv", format=(string, string)}.
