@@ -32,6 +32,77 @@ Surprises from the reasoner: what we expected, what happened, why, and how we fi
 
 **For the comparison with the second formalism:** Datalog uses the **Closed World Assumption**: what is not written is false. There, this problem does not exist and no closure axiom is needed.
 
+*Note: S2 (the empty drink) and S3 (Tom in OWL) are planned and will be added here; the Datalog discoveries start at S4.*
+
+## S4. "Not alcoholic is not the same as mocktail"
+
+**What we expected:** idea 3 (below) proposed this Datalog rule for mocktails: `mocktail(D) :- drink(D), hasIngredient(D, _), not alcoholic(D).` We expected it to have the same meaning as the OWL definition.
+
+**Definition used:** OWL: `Mocktail` Equivalent To `Drink and (hasIngredient only NonAlcoholicIngredient)`. Datalog (Nemo): the short rule above, with `~alcoholicDrink(D)` for "not alcoholic".
+
+**What happened:** on the real data, the short rule gives the same 9 mocktails as OWL. Then we tested an ingredient of unknown alcohol status, on a scratch copy of the CSV files: `mystery_syrup` with only the type `PlantBased`, in a test drink `test_syrup_drink` with `lemon_juice`.
+
+| | `test_syrup_drink` is a mocktail? |
+| :- | :- |
+| Short rule (Nemo) | yes |
+| Double negation (Nemo, D16) | no |
+| OWL (HermiT, same test individuals with a closure axiom) | no (only `Drink` and `VeganDrink`) |
+
+**Why:** "not alcoholic" means "no ingredient is known to be alcoholic". The OWL definition means "every ingredient is proven non-alcoholic". The two are the same only when every ingredient is known to be one or the other. The OWL KB never says this (there is no covering axiom), and `mystery_syrup` is neither. The short rule turns "unknown" into "non-alcoholic"; HermiT, under the Open World Assumption, does not.
+
+**Fix:** decision **D16**: "there is no ingredient that is not known to be non-alcoholic" (a double negation), with `hasIngredient` in the body, plus a warning that lists ingredients of unknown alcohol status.
+
+**Result after the fix:** `test_syrup_drink` is not a mocktail, as in HermiT. On the real data there are 9 mocktails and the warning is empty.
+
+**What idea 3 got right (expected, and confirmed):** the empty drink. With only `~alcoholicDrink` in the body (no `hasIngredient`) and no recipe rows for `glass_of_lemon_soda`, Nemo still listed `glass_of_lemon_soda` as a mocktail. With `hasIngredient` in the body it is not, and the D11 check reports it (D18).
+
+**Still open:** our `VeganDrink` rule ("no ingredient is known to be an animal product") has the same weak point. Test: `mystery_liqueur` with only the type `Liqueur`, in `test_liqueur_drink`. Nemo: vegan. HermiT: not a `VeganDrink`. The warning "neither plant-based nor animal product" reports such an ingredient; on the real data it is empty, so CQ3 is equal (D16, Limit).
+
+**Led to:** decision **D16** (see `modelling_decisions.md`).
+
+**Versions:** the short rule was only tested on scratch copies and never committed. The program with the double negation is in `datalog/drinks.rls`.
+
+**For the comparison with OWL:** a rule with negation as failure does not keep the meaning of an OWL definition by itself. The translation must keep "unknown" apart from "false".
+
+## S5. "Tom's drink appears in Datalog"
+
+**What we expected:** in OWL the drink level class `DrinkForTom` stays empty even with all closures, and D13 (Limit) concluded that questions about disliked flavours must be asked about the ingredients. D13 option C already said that dislikes could be answered in Datalog, so an answer for Tom in some form was expected. What we did not expect: that the one to one translation of the drink level class, which fails in OWL, works in Datalog.
+
+**Definition used:** OWL: `DrinkForTom` Equivalent To `Mocktail and not (hasFlavour value citrus) and not (hasFlavour value sweet)`. Datalog: `drinkForTom(?D) :- mocktail(?D), ~hasFlavour(?D, "citrus"), ~hasFlavour(?D, "sweet").`
+
+**What happened:** Nemo answers `na_gin_tonic`; HermiT answers nothing. `datalog/compare_owl.py` reports 29 equal and 4 different answer sets, and all 4 differences have this cause: `DrinkForTom`, the two CQ9 lists of customers without a drink (OWL: `tom` and `eva`; Datalog: only `eva`), and CQ10 (b) `Mocktail and (hasFlavour only (inverse hasFlavour value gin_tonic))` (OWL: empty; Datalog: `na_gin_tonic`).
+
+**Why:** the closed world also covers **derived** facts. The property chain rule derives `hasFlavour(na_gin_tonic, herbal)` and `hasFlavour(na_gin_tonic, bitter)`, and no rule can derive any other flavour for it. So `~hasFlavour(na_gin_tonic, "sweet")` is true, and the unique name assumption makes `bitter` and `sweet` different. In OWL the chain adds flavours but never says that these are the only ones, so a model where `na_gin_tonic` is also sweet is possible.
+
+**Fix:** none: this is a real difference between the two formalisms, not a mistake. We keep the literal translation, so the comparison shows the difference. The OWL ingredient level query (D13) also gives `na_gin_tonic`, equal to Datalog.
+
+**Versions:** Datalog: `datalog/drinks.rls`. OWL: `KnowledgeBase-Drink.ttl` (answers in `evaluation/owl_results.md`).
+
+**For the comparison with OWL:** in OWL a closure covers only what we wrote by hand (D13: the ingredients, not the drinks). In Datalog every derived fact is complete as well. This is why one negated condition is enough for Tom in Datalog, and it is also the price of Datalog (S6).
+
+## S6. "A missing row is silently trusted" (expected, and confirmed)
+
+**What we expected:** if an ingredient is missing from the data, Datalog treats it as absent and may recommend a wrong drink, while OWL would answer "unknown". So this was predicted, not a real surprise. We record it because the engine confirmed it on our data, and because the OWL half of the expectation needs a correction.
+
+**What happened:** tests on scratch copies of the CSV files (the real files were not changed):
+
+| Change | Result in Nemo |
+| :- | :- |
+| Row `gin_tonic,gin` removed | `gin_tonic` becomes a **mocktail** (10 mocktails, 18 alcoholic drinks). No error, no warning |
+| Row `white_russian,cream` removed | `white_russian` becomes **vegan** (24 vegan drinks). No error, no warning |
+| Flavours of `lemon_soda` (`sweet;citrus`) removed | `glass_of_lemon_soda` fits Tom and Eva (`cq9_no_fit` becomes empty) and is in `cq10_only_its_flavours`. No error, no warning |
+| All rows of `glass_of_lemon_soda` removed | `error`: "drink without ingredients (D11)"; 8 mocktails, 22 vegan drinks |
+
+**Why:** under the Closed World Assumption a forgotten fact is read as false. With negation, a false fact can make an answer appear: without the gin row, `gin_tonic` has no ingredient that is not non-alcoholic. Only a drink with no rows at all is caught, by the D11 check (D18).
+
+**The correction:** "OWL would answer unknown" holds only for an OWL KB without closures. `buildkb.py` writes each closure from the rows in the CSV files (D12), so a closure built from the incomplete file would say `hasIngredient only {tonic_water}`, and OWL would make the same mistake (argued from the axioms, not run in HermiT). Without a closure, OWL would not classify `gin_tonic` as a mocktail at all (S1).
+
+**Fix:** none in the program. The warning of D16 covers ingredients of unknown type, not missing rows. A Datalog answer is only as good as the completeness of the data.
+
+**Versions:** the recipe tests and the flavour test on `datalog/drinks.rls`.
+
+**For the comparison with OWL:** an OWL answer is true in every model; a Datalog answer is true for the data as written. The expectation is confirmed for Datalog. For OWL it holds only where no closure was generated from the same incomplete data.
+
 ## Ideas to test (not yet observed)
 
 These are problems we expect, but the reasoner has not shown them yet. An idea becomes a real discovery (S2, S3, ...) only if we build the model the simple way first and the problem really appears.
@@ -87,3 +158,5 @@ Preferences then follow the signature flavour: liking gin means liking juniper, 
 **Led to:** decision **D11** (see `modelling_decisions.md`).
 
 **For the comparison with the second formalism:** this is a modelling problem, not only an OWL problem. In Datalog, the rule `mocktail(D) :- drink(D), not alcoholic(D).` is also true for a drink with no ingredients, because no alcoholic ingredient is found. The fix there is to require an ingredient in the rule, for example `mocktail(D) :- drink(D), hasIngredient(D, _), not alcoholic(D).`
+
+**Update:** tested in Nemo. The empty drink problem is real in Datalog too, and requiring an ingredient fixes it. But the short rule above is not the same as the OWL `Mocktail` for an ingredient of unknown alcohol status (S4). The Datalog program uses a double negation instead (D16).

@@ -313,3 +313,234 @@ The property chain adds flavours to a drink but never says that these are its on
 1. The rules check a serving, they do not produce a list. The lists of suitable drinks still come from the classes for each customer (`DrinkForSara`, ...).
 2. If a drink had no closure axiom, the rule would infer instead of checking: `sara isServed X` would make `X` a `Mocktail` and a `VeganDrink`. With D7 every drink is closed, so this does not happen for our drinks.
 3. Dislikes are not covered: the classes `DislikesSweet`, `DislikesCitrus`, ... group the customers by disliked flavour, but no rule connects them to `isServed`.
+
+## D15. The Datalog facts are read directly from the same CSV files
+
+**Question:** the Datalog version (`datalog/drinks.rls`) needs the same facts as the OWL KB. Where do they come from, and does Datalog need the closure axioms of D7?
+
+**Options:**
+
+| Option | Idea | Problem |
+| :- | :- | :- |
+| A | Import the five CSV files of `script/` directly in Nemo (`@import`) | List cells such as "sour;citrus" must be split inside Nemo |
+| B | A Python script that writes a fact file from the CSV files | One more generated file to keep in sync |
+| C | Read the facts from `KnowledgeBase-Drink.ttl` | The facts must be separated from the OWL axioms (closures, restrictions) in the same file |
+
+**Choice:** Option A. The column `close` of `cocktails.csv` is read but not used.
+
+**In Datalog:**
+
+```text
+@import recipesCsv :- csv{resource="script/recipes.csv", format=(string, string), ignore_headers=true}.
+recipeRow(?Drink, ?Ingredient) :- recipesCsv(?Drink, ?Ingredient).
+hasIngredient(?Drink, ?Ingr)   :- recipeRow(?Drink, ?Ingr).
+```
+
+The list cells are split by four short recursive rules (`toSplit` and `item`, Part 1 of the program).
+
+**Example:** `gin_tonic`. In OWL (D7, D12) it has two property assertions plus the closure `hasIngredient only {gin, tonic_water}`. In Datalog it has only the two rows `gin_tonic,gin` and `gin_tonic,tonic_water` of `recipes.csv`. Without any closure, `glass_of_lemon_soda` is a mocktail in Datalog: the answer that was missing in OWL in S1. The imported facts were checked against an independent Python reading of the CSV files (86 class assertions, 83 recipe rows, 41 ingredient flavours): all equal.
+
+**Why:**
+1. The same data in both formalisms: the facts of the OWL KB were imported once from these files (D12), and Datalog reads them at every run. The recipes, the ingredient flavours and the customer preferences in the CSV files and in the `.ttl` were checked to be equal. So a difference in the answers comes from the logic, not from the data. Because the OWL KB no longer reads the CSV files (D12, Limits), a later change in one of them must be copied by hand to the other.
+2. No generated file: a change in a CSV file reaches Datalog at the next run.
+3. Under the **Closed World Assumption** the recipe rows already are the complete list of ingredients. The closure axiom that D7 needs in OWL has no job in Datalog.
+
+**Limits:**
+1. What exists only in the `.ttl` (class hierarchy, disjointness, the defined classes, see D12, Limit 1) is written by hand as rules, one rule per OWL axiom, with the axiom in a comment. These rules must be kept equal to the `.ttl` by hand.
+2. The closed world is also a risk: a forgotten row is read as false, with no warning (S6).
+
+## D16. "only" becomes a double negation plus an existence condition
+
+**Question:** `Mocktail ≡ Drink ⊓ ∀hasIngredient.NonAlcoholicIngredient` uses `only` (∀). Datalog has no "for all". How do we write it?
+
+**Options:**
+
+| Option | Rule | Problem |
+| :- | :- | :- |
+| A | "Not alcoholic": `mocktail(D) :- drink(D), hasIngredient(D, _), not alcoholic(D).` (idea 3 in `discoveries.md`) | An ingredient of unknown alcohol status counts as non-alcoholic |
+| B | "There is no ingredient that is not known to be non-alcoholic", and the drink has at least one ingredient | One helper predicate per definition |
+
+**Choice:** Option B, for `Mocktail` and CQ10 (b). `VeganDrink` becomes "no ingredient is known to be an animal product", with the same existence condition. A warning lists the ingredients of unknown alcohol status or origin.
+
+**In Datalog:**
+
+```text
+hasIngredientNotNonAlcoholic(?D) :- hasIngredient(?D, ?I), ~isa(?I, "NonAlcoholicIngredient").
+mocktail(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasIngredientNotNonAlcoholic(?D).
+
+hasAnimalIngredient(?D) :- hasIngredient(?D, ?I), isa(?I, "AnimalProduct").
+veganDrink(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasAnimalIngredient(?D).
+
+alcoholStatusKnown(?I) :- isa(?I, "AlcoholicIngredient").
+alcoholStatusKnown(?I) :- isa(?I, "NonAlcoholicIngredient").
+warning(?I, "neither alcoholic nor non-alcoholic") :- isa(?I, "Ingredient"), ~alcoholStatusKnown(?I).
+```
+
+**Example:** test on a scratch copy of the CSV files: an ingredient `mystery_syrup` with only the type `PlantBased`, in a test drink `test_syrup_drink` with `lemon_juice`.
+
+| | `test_syrup_drink` is a mocktail? |
+| :- | :- |
+| Option A | yes |
+| Option B | no |
+| OWL (HermiT, test drink with a closure axiom) | no |
+
+On the real data both options give the same 9 mocktails, and `warning` is empty.
+
+**Why:**
+1. Option B keeps the OWL meaning: a drink is a `Mocktail` only when every ingredient is proven non-alcoholic, so an unknown ingredient blocks it.
+2. Option A equals B only if every ingredient is known as alcoholic or non-alcoholic. The OWL KB has no such covering axiom, so A adds an assumption (S4).
+3. `hasIngredient(?D, ?I)` in the body is D11 inside the rule: without it, a drink with no recipe rows passes every "for all" (idea 3 in `discoveries.md`).
+4. The warning makes the assumption visible: when it is empty, the negation gives the same answers as OWL on our data.
+
+**Limit:** `VeganDrink` has the weak point of option A. Test: `mystery_liqueur` with only the type `Liqueur` (D6), in `test_liqueur_drink`. Nemo: vegan. HermiT: not a `VeganDrink` (nothing proves that the liqueur is not an animal product). The warning reports such an ingredient; on the real data it is empty, so CQ3 is equal. A rule like option B ("no ingredient not known to be `PlantBased`") would mirror `Mocktail` (not tested).
+
+## D17. Each defined class is a predicate of its own
+
+**Question:** in the facts, a class assertion is `isa(X, Class)`, for example `isa(gin, "Gin")`. Do the defined classes use the same predicate, `isa(D, "Mocktail")`, or a predicate of their own, `mocktail(D)`?
+
+**Options:**
+
+| Option | Idea | Problem |
+| :- | :- | :- |
+| A | One predicate for every class: `isa(?D, "Mocktail") :- ...` | `Mocktail` uses negation on `isa`, so `isa` would depend on its own negation |
+| B | `isa` for the asserted classes and the hierarchy; one predicate for each defined drink class and each `DrinkForX` class | More predicates |
+
+**Choice:** Option B. The hierarchy (Part 2) and the six `DislikesX` classes (no negation) stay in `isa`. `AlcoholicDrink`, `Mocktail`, `VeganDrink`, `StrongDrink`, `ReplacementForGinTonic` and the `DrinkForX` classes are predicates of their own.
+
+**In Datalog:**
+
+```text
+mocktail(?D) :- isa(?D, "Drink"), hasIngredient(?D, ?I), ~hasIngredientNotNonAlcoholic(?D).
+```
+
+**Example:** a two-line test program with option A:
+
+```text
+isa("a", "Drink").
+isa(?D, "Mocktail") :- isa(?D, "Drink"), ~isa(?D, "AlcoholicDrink").
+```
+
+Nemo refuses it: `error: The rules of the program are not stratified.`
+
+**Why:**
+1. Negation as failure is only allowed when the program can be split into layers (strata), so that no predicate depends on its own negation. The test shows that Nemo checks this per predicate, not per class name.
+2. With option B the layers are clear: facts and hierarchy (`isa`), then `mocktail` and `veganDrink`, then the customer classes, then `mistake` and `fits`.
+3. `AlcoholicDrink` and `StrongDrink` use no negation, but they are separate too, so that all drink classes of Part 5 look the same.
+
+**Limit:** the question "which classes is `gin_tonic` in?" needs several predicates, and `isa.csv` does not show the drink classes. In OWL `Mocktail` is a class like any other.
+
+## D18. Disjointness and D11 become error rules
+
+**Question:** in OWL, an individual in two disjoint classes (D1, D5, D6) or a drink without ingredients (D11) makes the KB **inconsistent**. Datalog has no classical negation, so a Datalog program can never be inconsistent. What do we do with these axioms?
+
+**Options:**
+
+| Option | Idea | Problem |
+| :- | :- | :- |
+| A | Leave them out | Mistakes in the data stay silent |
+| B | One error rule per disjointness axiom | About 40 rules that are almost the same |
+| C | The disjoint pairs as facts, and one rule that checks all of them | An OWL axiom is split into a fact and a general rule |
+
+**Choice:** Option C, plus one rule for D11. The predicate `error` must stay empty.
+
+**In Datalog:**
+
+```text
+disjoint("AlcoholicIngredient", "NonAlcoholicIngredient").  % AlcoholicIngredient owl:disjointWith NonAlcoholicIngredient
+error(?X, ?Problem) :- disjoint(?C1, ?C2), isa(?X, ?C1), isa(?X, ?C2),
+                       ?Problem = CONCAT("in two disjoint classes: ", ?C1, " and ", ?C2).
+
+hasSomeIngredient(?D) :- hasIngredient(?D, ?I).
+error(?D, "drink without ingredients (D11)") :- isa(?D, "Drink"), ~hasSomeIngredient(?D).
+```
+
+An `owl:AllDisjointClasses` axiom becomes one fact per pair (D1: 6 facts for the four top classes).
+
+**Example:**
+1. Real data: `error` is empty, like "consistent" in HermiT.
+2. Scratch copy with `fake_gin` (types `Gin and NonAlcoholicIngredient`), `fake_rum` (`Rum and NonAlcoholicIngredient`) and a drink `test_contradiction` with both: two rows in `error`. Nemo still answers CQ7 with `test_contradiction`.
+3. Scratch copy with no recipe rows for `glass_of_lemon_soda`: `error` has "glass_of_lemon_soda, drink without ingredients (D11)".
+
+**Why:**
+1. As D1, D8 and D11 do in OWL, the rules turn a silent mistake into a visible one.
+2. One rule for all pairs: a new disjointness axiom is one new fact.
+3. D11 is an existential axiom (`Drink ⊑ ∃hasIngredient.Ingredient`). A Datalog rule cannot invent an unknown ingredient, so D11 can only be checked.
+
+**Limits:**
+1. An error row stops nothing: the other answers are still computed, also from the wrong facts (example 2). Someone must read `errors.csv`.
+2. In Datalog a disjointness axiom only checks. In OWL it also helps to infer, for example that `gin` and `vodka` are different individuals (D5). In Datalog the unique name assumption gives this for free.
+
+## D19. The serving rules become a mistake relation and a check on test servings
+
+**Question:** D14 writes `NonDrinker ⊑ ∀isServed.Mocktail` and `Vegan ⊑ ∀isServed.VeganDrink`. In Datalog a wrong serving cannot make the program inconsistent. How do we answer CQ6 ("is it a mistake to serve this drink to Sara?"), and where do the test servings go?
+
+**Options:**
+
+| Option | Idea | Problem |
+| :- | :- | :- |
+| A | A wrong serving is a row of `error` | `error` would mix "the data is wrong" with "this serving breaks a rule" |
+| B | A relation `mistake(P, D, Reason)` for every customer and drink, and a check `servingViolation` on the actual servings | Two more predicates |
+
+**Choice:** Option B. The 7 test servings are in their own file, `datalog/test_servings.csv`, not in `customers.csv`: they are test input, not KB data, and `customers.csv` is shared with the OWL KB (D15).
+
+**In Datalog:**
+
+```text
+mistake(?P, ?D, "alcohol")        :- isa(?P, "NonDrinker"), isa(?D, "Drink"), ~mocktail(?D).
+mistake(?P, ?D, "animal product") :- isa(?P, "Vegan"), isa(?D, "Drink"), ~veganDrink(?D).
+isMistake(?P, ?D) :- mistake(?P, ?D, ?Reason).
+
+servingViolation(?P, ?D, ?Reason) :- isServed(?P, ?D), mistake(?P, ?D, ?Reason).
+servedWrong(?P, ?D) :- servingViolation(?P, ?D, ?Reason).
+servingOk(?P, ?D)   :- isServed(?P, ?D), ~servedWrong(?P, ?D).
+```
+
+**Example:** `sara,negroni` gives `servingViolation(sara, negroni, "alcohol")`. The 7 test servings give 4 violations and 3 ok: the same verdicts as HermiT (4 inconsistent, 3 consistent). For Sara, `mistake` lists 20 drinks (19 for alcohol, 5 for an animal product) and 8 safe drinks, equal to OWL.
+
+**Why:**
+1. `mistake` answers CQ6 for every drink, served or not, with the reason.
+2. All 7 servings are loaded together. In OWL each one had to be tested alone on a fresh copy, because one wrong serving makes the KB inconsistent, and an inconsistent KB entails everything.
+3. The rules are written on the customer types, as in D14, so they hold for every customer, also the ones added later.
+4. The rules go one way only. With `sara isServed negroni` loaded, `mocktail` still has 9 drinks. In OWL the axiom can also infer (D14, Limit 2).
+
+**Limit:** the reason "alcohol" means "not a mocktail". A drink with an ingredient of unknown alcohol status (D16) is not a mocktail, so it would be a mistake for a `NonDrinker` with the reason "alcohol" (this follows from the rules; not tested). On the real data `warning` is empty.
+
+## D20. Customer suggestions in two versions: the classes of each customer and one general rule
+
+**Question:** D14 says that an OWL class cannot take the customer as a parameter, so the OWL KB has one `DrinkForX` class per customer. A Datalog rule can have the customer as a variable. Do we translate the OWL classes, or write one general rule?
+
+**Options:**
+
+| Option | Idea | Problem |
+| :- | :- | :- |
+| A | Translate each `DrinkForX` class one to one | Same limit as OWL: a new customer or a changed profile needs a new rule |
+| B | Only one general rule `fits(P, D)` | No class by class comparison with HermiT |
+| C | Both, plus a predicate that lists where they disagree | More rules |
+
+**Choice:** Option C. `fitsByClass` collects the six translated classes, `fits` is the general rule, and `fitsDifference` compares them. CQ1, CQ2, CQ8 and CQ9 (by class) use the translated classes, as in OWL; `cq9_no_fit` uses the general rule.
+
+**In Datalog:**
+
+```text
+drinkForTom(?D) :- mocktail(?D), ~hasFlavour(?D, "citrus"), ~hasFlavour(?D, "sweet").
+fitsByClass("tom", ?D)   :- drinkForTom(?D).
+
+fits(?P, ?D) :- tasteOk(?P, ?D), ~isMistake(?P, ?D), ~dislikedTaste(?P, ?D).
+fitsDifference(?P, ?D, "only the general rule") :- fits(?P, ?D), ~fitsByClass(?P, ?D).
+fitsDifference(?P, ?D, "only the DrinkForX class") :- fitsByClass(?P, ?D), ~fits(?P, ?D).
+```
+
+`fits` reads the profile in `customers.csv`: no mistake for the customer types (D19), no disliked flavour, and a liked flavour or a flavour of a liked ingredient (as in `DrinkForMarco`). A customer with no likes accepts any taste.
+
+**Example:** on the real data both versions give the same 36 pairs, and `fitsDifference` is empty. Two tests on scratch copies of `customers.csv`:
+1. Sara becomes `Drinker and Vegan`: `fits` gives Sara 23 drinks (all vegan drinks), `drinkForSara` still has the 8 mocktails, and `fitsDifference` lists 15 alcoholic vegan drinks.
+2. A new customer `ana,NonDrinker and NonVegan,,herbal,sweet`: `fits(ana, na_gin_tonic)` at once, with no new rule. There is no class for ana, so `cq9_no_fit_by_class` lists `ana` and `eva`: a wrong "no drink fits".
+
+**Why:**
+1. The translated classes give an honest comparison with HermiT, class by class: 29 equal, 4 different, all 4 caused by the complete drink flavours under the closed world (S5).
+2. The general rule shows what D14 says OWL cannot do.
+3. `fitsDifference` turns "the two versions agree" into a checked result.
+
+**Limits:**
+1. The general rule is our reading of the profiles. Like `DrinkForNoor`, it puts no condition on `NonVegan` or `Drinker`, and "no likes means any taste" is our choice.
+2. The two versions agree on our data only because the classes were written by hand from the same profiles.
