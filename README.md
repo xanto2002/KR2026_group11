@@ -26,6 +26,8 @@ Earlier versions of the ontology are not kept as files. They are marked with Git
 | :- | :- |
 | `s1-before-mocktails-missing` | Discovery S1, before the closure axioms (file `KnowledgeBase-Drink_V1.ttl`) |
 | `s1-after-closure-axioms` | Discovery S1, after the closure axioms (file `KnowledgeBase-Drink_V2_closure.ttl`) |
+| `s3-before-tom-invisible` | Discovery S3, before the flavour closures: the Tom query on the ingredients returns nothing (file `KnowledgeBase-Drink.ttl`) |
+| `s3-after-flavour-closures` | Discovery S3, after the flavour closures and `AllDifferent` (D13): the same query returns `na_gin_tonic` (file `KnowledgeBase-Drink.ttl`) |
 
 ## How to open the ontology
 
