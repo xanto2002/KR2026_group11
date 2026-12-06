@@ -253,7 +253,7 @@ From these rows, `buildkb.py` writes the three property assertions `hasIngredien
 
 | Option | Idea | Problem |
 | :- | :- | :- |
-| A | Close the flavours of every drink | We would write by hand the flavours that the property chain already infers (D10) |
+| A | Close the flavours of every drink | We would list by hand the flavours that the property chain already infers (D10), and add that the drink has no other flavours. The chain does not give this second part. |
 | B | Close the flavours of every ingredient, and make the flavours different | It works only when the question is asked about the ingredients |
 | C | Leave the flavours open and answer dislikes in Datalog | No answer in OWL |
 
@@ -275,7 +275,7 @@ returns `na_gin_tonic`:
 3. `herbal` and `bitter` are different from `sweet` and `citrus` (`AllDifferent`).
 
 **Why:**
-1. Flavours stay written once, on the ingredients (D10): we close what we write by hand, not what the reasoner infers.
+1. Flavours stay written once, on the ingredients (D10). We close the facts we write by hand (recipes and ingredient flavours), not the facts the reasoner infers. A closure on a drink would repeat the inferred flavours and add a new claim, that there are no others.
 2. The closures alone are not enough: without `AllDifferent`, `herbal` could be another name for `sweet`.
 3. For the spirits we used disjoint classes to make the individuals different (D5). For the flavours we use `AllDifferent`, because all flavours are individuals of the same class `Flavour`, and one class per flavour only for this purpose would be too much.
 
@@ -285,17 +285,17 @@ returns `na_gin_tonic`:
 Mocktail and not (hasFlavour value sweet) and not (hasFlavour value citrus)
 ```
 
-The property chain adds flavours to a drink but never says that these are its only flavours. Questions about disliked flavours must therefore be asked about the ingredients.
+The property chain adds flavours to a drink but never says that these are its only flavours. With our axioms, questions about disliked flavours must therefore be asked about the ingredients (the tests below show two ways around this, both rejected).
 
 **Update to D9:** an ingredient with `hasFlavour only owl:Nothing` now has no flavour. It is no longer unknown.
 
 **Option A tested:** we added option A to an in-memory copy of the KB, not to the file. Results: T1, T2 and T3 in `evaluation/extra_owl_results.md` (script `evaluation/extra_owl_tests.py`).
-1. T1: only `na_gin_tonic : hasFlavour only {herbal, bitter}`. The copy stays consistent, with no unsatisfiable class. HermiT now classifies `na_gin_tonic` as `DrinkForTom`, and CQ10 (b) `Mocktail and (hasFlavour only (inverse hasFlavour value gin_tonic))` returns `na_gin_tonic`. No other answer changes.
+1. T1: only `na_gin_tonic : hasFlavour only {herbal, bitter}`. The copy stays consistent, with no unsatisfiable named class of the KB. HermiT now classifies `na_gin_tonic` as `DrinkForTom`, and CQ10 (b) `Mocktail and (hasFlavour only (inverse hasFlavour value gin_tonic))` returns `na_gin_tonic`. No other answer changes.
 2. T3: every drink gets `hasFlavour only {...}` with the flavours the property chain infers for it. The same two answers change, and nothing else.
 3. T2: the T1 axiom without `AllDifferent`. `DrinkForTom` is empty again, so option A also needs the flavours to be different.
-4. T6: no closure on any drink, but one general axiom per flavour f: `Drink and (hasIngredient only (not (hasFlavour value f)))` SubClass Of `not (hasFlavour value f)`. In DL: `Drink ⊓ ∀hasIngredient.¬∃hasFlavour.{f} ⊑ ¬∃hasFlavour.{f}`. It states the converse of the property chain, one flavour at a time. It works: HermiT classifies `na_gin_tonic` as `DrinkForTom`, and no other answer changes (CQ10 (b) stays empty, because the axioms do not say that every flavour is one of the six). But HermiT needs about 20 s for the KB with these 6 axioms (median of 3 runs: 20.21 s), against 0.91 s for the KB alone in the same run (both in the T6 section of `evaluation/extra_owl_results.md`).
+4. T6: no flavour closure on any drink (the recipe closures stay), but one general axiom per flavour f: `Drink and (hasIngredient only (not (hasFlavour value f)))` SubClass Of `not (hasFlavour value f)`. In DL: `Drink ⊓ ∀hasIngredient.¬∃hasFlavour.{f} ⊑ ¬∃hasFlavour.{f}`. It states the converse of the property chain, one flavour at a time. It works: HermiT classifies `na_gin_tonic` as `DrinkForTom`, and no other answer changes (CQ10 (b) stays empty, because the axioms do not say that every flavour is one of the six). But HermiT needs about 20 s for the KB with these 6 axioms (median of 3 runs: 20.21 s), against 0.91 s for the KB alone in the same run (both in the T6 section of `evaluation/extra_owl_results.md`).
 
-We reject both. Option A restates by hand what the property chain already infers (D10), and it must be updated with every recipe change. The general axioms of T6 need no update, but they make reasoning about 20 times slower.
+We reject both. Option A must list the flavours that the property chain already infers (D10) and also state that the drink has no other flavours. So every drink needs its own closure, and the closure must change whenever its recipe or an ingredient flavour changes. T3 generates these closures in memory for the test, but we did not add a step that writes them into the KB. The general axioms of T6 need no update when a recipe changes (only a new flavour needs a new axiom), but in our test they made reasoning about 20 times slower (item 4: 20.21 s against 0.91 s).
 
 ## D14. Serving rules are written on customer types
 

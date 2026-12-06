@@ -3,7 +3,8 @@
 Run from the project root:   .venv/bin/python evaluation/extra_owl_tests.py
 
 A full run takes about 15 to 30 minutes, mostly for T6 (one HermiT call with the
-general axioms takes about 100 s) and for the per-drink consistency checks. The
+general axioms takes about 20 to 100 s, depending on the machine) and for the
+per-drink consistency checks. The
 results of the last run are already in evaluation/extra_owl_results.md.
 
 The KB file KnowledgeBase-Drink.ttl is only read, never written. Every test loads
@@ -272,6 +273,11 @@ def times_cell(res):
 
 def main():
     started = datetime.datetime.now()
+    load_avg = (
+        " / ".join(f"{value:.1f}" for value in os.getloadavg())
+        if hasattr(os, "getloadavg")
+        else "n/a (not supported on this platform)"
+    )
 
     # T5 first: it is the baseline for T1 to T4.
     t5 = run_test("T5 current KB")
@@ -338,11 +344,6 @@ def main():
     out(f"1. Date: {started:%Y-%m-%d %H:%M}")
     out(f"2. KB: `{KB.name}`, git commit `{commit}` ({kb_status}), SHA-256 `{sha}...`")
     out(f"3. owlready2 {o2.VERSION}, rdflib {rdflib.__version__}, Python {platform.python_version()}, {java}")
-    load_avg = (
-        " / ".join(f"{value:.1f}" for value in os.getloadavg())
-        if hasattr(os, "getloadavg")
-        else "n/a (not supported on this platform)"
-    )
     out(f"4. Machine: {platform.platform()}, {platform.processor() or platform.machine()}, "
         f"load average at start (1/5/15 min): {load_avg}")
     out("5. Every test changes a fresh in-memory copy of the KB only. The `.ttl` file is never written.")
