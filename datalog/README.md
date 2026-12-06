@@ -6,7 +6,7 @@ This folder holds the second formalism of the project: the drinks knowledge base
 
 ## How to run
 
-Engine: **Nemo v0.10.1** (`nemo-cli 0.10.1`, official release binary at `~/.local/bin/nmo`). Measured on an Apple MacBook Air (M3), macOS 26.6.2.
+Engine: **Nemo v0.10.1** (`nemo-cli 0.10.1`, official release binary at `~/.local/bin/nmo`). Measured on an Apple M2 Pro, macOS 26.5.2.
 
 From the project root:
 
@@ -168,20 +168,20 @@ The query is `cq7_strong_mocktail(?D) :- mocktail(?D), strongDrink(?D).` and its
 
 ## Reasoning times
 
-Command: `python3 datalog/time_runs.py`. A second measurement gave the same medians. The first program (facts and drink classes only) was measured the same way on the same machine.
+Command: `python3 datalog/time_runs.py`. A first measurement gave medians within 3 ms of these. The first program (facts and drink classes only) was measured the same way on the same machine.
 
 | Measure | Median of 3 runs (program with flavours and customers) | First program (facts and drink classes), for comparison |
 | :- | -: | -: |
-| Wall clock (whole `nmo` process) | 139 ms | 74 ms |
-| Nemo "Reasoning completed in" (engine total) | 131 ms | 66 ms |
-| of which "Data import" | 108 ms | 54 ms |
-| of which reasoning | 20 ms | 10 ms |
-| of which data export | 2 ms | 0 ms |
+| Wall clock (whole `nmo` process) | 93 ms | 48 ms |
+| Nemo "Reasoning completed in" (engine total) | 88 ms | 43 ms |
+| of which "Data import" | 71 ms | 35 ms |
+| of which reasoning | 13 ms | 7 ms |
+| of which data export | 1 ms | 0 ms |
 
 1. Nemo derives 1719 facts (769 for the first program). The current program also derives 1719 facts.
 2. Nemo's timing report (`--report time`) calls the "Data import" phase "Reading & Preprocessing". It grew with the size of the program: without the extra CSV file of test servings it takes the same time.
-3. A time per CQ is not meaningful: all the reasoning of all ten CQs together takes 20 ms, and in the timing report no rule takes 1 ms or more.
-4. HermiT needs 1.00 s (median) for the KB alone and 0.84 to 8.22 s per CQ call (`evaluation/owl_results.md`, same machine). The numbers are not directly comparable: the HermiT time includes the start of the Java VM, and HermiT solves a harder problem (open world reasoning over all models, with classification of all classes), while Nemo computes one set of facts.
+3. A time per CQ is not meaningful: all the reasoning of all ten CQs together takes 13 ms, and in the timing report no rule takes more than 1 ms.
+4. HermiT needs 0.55 s (median) for the KB alone and 0.51 to 3.73 s per CQ call (`evaluation/owl_results.md`, same machine). The numbers are not directly comparable: the HermiT time includes the start of the Java VM, and HermiT solves a harder problem (open world reasoning over all models, with classification of all classes), while Nemo computes one set of facts.
 
 ## Differences with OWL
 
