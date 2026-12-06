@@ -290,11 +290,12 @@ The property chain adds flavours to a drink but never says that these are its on
 **Update to D9:** an ingredient with `hasFlavour only owl:Nothing` now has no flavour. It is no longer unknown.
 
 **Option A tested:** we added option A to an in-memory copy of the KB, not to the file. Results: T1, T2 and T3 in `evaluation/extra_owl_results.md` (script `evaluation/extra_owl_tests.py`).
-1. T1: only `na_gin_tonic : hasFlavour only {herbal, bitter}`. The copy stays consistent, with no unsatisfiable original named classes. HermiT now classifies `na_gin_tonic` as `DrinkForTom`, and CQ10 (b) `Mocktail and (hasFlavour only (inverse hasFlavour value gin_tonic))` returns `na_gin_tonic`. No other answer changes.
+1. T1: only `na_gin_tonic : hasFlavour only {herbal, bitter}`. The copy stays consistent, with no unsatisfiable class. HermiT now classifies `na_gin_tonic` as `DrinkForTom`, and CQ10 (b) `Mocktail and (hasFlavour only (inverse hasFlavour value gin_tonic))` returns `na_gin_tonic`. No other answer changes.
 2. T3: every drink gets `hasFlavour only {...}` with the flavours the property chain infers for it. The same two answers change, and nothing else.
 3. T2: the T1 axiom without `AllDifferent`. `DrinkForTom` is empty again, so option A also needs the flavours to be different.
+4. T6: no closure on any drink, but one general axiom per flavour f: `Drink and (hasIngredient only (not (hasFlavour value f)))` SubClass Of `not (hasFlavour value f)`. In DL: `Drink ⊓ ∀hasIngredient.¬∃hasFlavour.{f} ⊑ ¬∃hasFlavour.{f}`. It states the converse of the property chain, one flavour at a time. It works: HermiT classifies `na_gin_tonic` as `DrinkForTom`, and no other answer changes (CQ10 (b) stays empty, because the axioms do not say that every flavour is one of the six). But HermiT needs about 20 s for the KB with these 6 axioms (median of 3 runs: 20.21 s), against 0.91 s for the KB alone in the same run (both in the T6 section of `evaluation/extra_owl_results.md`).
 
-We still reject option A for the production KB. It duplicates inferred flavour lists as additional completeness axioms, which must be regenerated whenever recipes or ingredient flavours change.
+We reject both. Option A restates by hand what the property chain already infers (D10), and it must be updated with every recipe change. The general axioms of T6 need no update, but they make reasoning about 20 times slower.
 
 ## D14. Serving rules are written on customer types
 

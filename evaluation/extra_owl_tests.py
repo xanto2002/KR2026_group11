@@ -2,6 +2,10 @@
 
 Run from the project root:   .venv/bin/python evaluation/extra_owl_tests.py
 
+A full run takes about 15 to 30 minutes, mostly for T6 (one HermiT call with the
+general axioms takes about 100 s) and for the per-drink consistency checks. The
+results of the last run are already in evaluation/extra_owl_results.md.
+
 The KB file KnowledgeBase-Drink.ttl is only read, never written. Every test loads
 a fresh in-memory copy (a new owlready2 World), changes that copy, and runs HermiT.
 The loading code, the CQ queries and the helpers come from evaluation/owl_cqs.py
@@ -13,20 +17,26 @@ Tests:
   T3  D13 option A for every drink: hasFlavour only {its chain-inferred flavours}
   T4  all closure axioms on individuals removed (recipe closures on the drinks,
       flavour closures on the ingredients)
-  T5  the KB as it is (also the baseline for the comparisons of T1 to T4)
+  T5  the KB as it is (also the baseline for the comparisons of T1 to T4 and T6)
+  T6  one general axiom per flavour f, no closure on any drink:
+      Drink and (hasIngredient only (not (hasFlavour value f)))
+          SubClassOf not (hasFlavour value f)
+      It states the converse of the property chain, one flavour at a time.
 
 Two ways to read the answers:
-  1. Retrieval: all the CQ query classes of owl_cqs.py and two helper classes
-     (`Drink and not DrinkForTom`, `Drink and not DrinkForEva`) are added as
-     temporary classes TMP_..., HermiT runs once, and we read their instances.
-     Every test runs 3 times this way, each on a fresh copy. The time is the wall
-     clock of the HermiT call (median of the 3 runs). The answers are the union
-     of the 3 runs (sound, since every returned instance is entailed).
+  1. Retrieval: all the CQ query classes of owl_cqs.py are added as temporary
+     classes TMP_..., HermiT runs once, and we read their instances.
+     Every test runs 3 times this way, each on a fresh copy (T6 fewer times,
+     because one T6 call takes much longer). The time is the wall clock of the
+     HermiT call (median of the runs). The answers are the union of the runs
+     (sound, since every returned instance is entailed). For T6 the script also
+     times plain runs (the 6 axioms, no query classes) and plain runs of the KB.
   2. Consistency check, one drink and one class at a time: d is proved not in C
      when the copy plus `d : C` is inconsistent, and d is proved in C when the
      copy plus `d : not C` is inconsistent. This is the definition of entailment,
-     so it is sound and complete. It is used to cross-check the key counts
-     found by retrieval (see the cross-check section of the output).
+     so it is sound and complete. All "proved not in C" counts come from these
+     checks. The "proved in C" counts of retrieval are compared with them in the
+     cross-check section of the output.
 
 Results go to evaluation/extra_owl_results.md (overwritten on every run).
 """
@@ -55,18 +65,15 @@ ROOT = oc.ROOT
 KB = oc.KB
 OUT = ROOT / "evaluation" / "extra_owl_results.md"
 RUNS = 3
+RUNS_T6 = 2         # retrieval runs for T6 (one call takes much longer than for T1 to T5)
+PLAIN_RUNS = 3      # plain runs (no query classes) of the KB and of the KB plus the T6 axioms
+FLAVOURS = ["bitter", "citrus", "fruity", "herbal", "sour", "sweet"]
 
 # Labels of the queries we read in the result tables.
-NOT_MOCKTAIL = "Drink and not Mocktail  [reason: alcohol]"
-NOT_VEGAN = "Drink and not VeganDrink  [reason: animal product]"
-SARA_MISTAKE = "Drink and not DrinkForSara  [proven mistake]"
 CQ10_ONLY = "Mocktail and (hasFlavour only (inverse hasFlavour value gin_tonic))  [report table: only its flavours]"
-NOT_TOM = "Drink and not DrinkForTom  [helper: proved not for Tom]"
-NOT_EVA = "Drink and not DrinkForEva  [helper: proved not for Eva]"
 CQ7 = "Mocktail and StrongDrink"
 
-# Every query of owl_cqs.CQS, once per class (DrinkForSara appears in four CQs),
-# plus the two helper classes for Tom and Eva.
+# Every query of owl_cqs.CQS, once per class (DrinkForSara appears in four CQs).
 QUERIES = []
 _seen = set()
 for _cq, _question, _queries in oc.CQS:
@@ -74,10 +81,6 @@ for _cq, _question, _queries in oc.CQS:
         if _label not in _seen:
             _seen.add(_label)
             QUERIES.append((_label, _make))
-QUERIES += [
-    (NOT_TOM, lambda e: oc.tmp("X_not_tom", e("Drink") & Not(e("DrinkForTom")))),
-    (NOT_EVA, lambda e: oc.tmp("X_not_eva", e("Drink") & Not(e("DrinkForEva")))),
-]
 
 
 # ----------------------------------------------------------------------------
@@ -104,9 +107,9 @@ def run_once(change=None, nt=oc.NT):
     return res
 
 
-def run_test(name, change=None, nt=oc.NT):
-    """RUNS fresh runs; returns the first run plus the times and a stability flag."""
-    runs = [run_once(change, nt) for _ in range(RUNS)]
+def run_test(name, change=None, nt=oc.NT, n_runs=RUNS):
+    """n_runs fresh runs; returns the first run plus the times and a stability flag."""
+    runs = [run_once(change, nt) for _ in range(n_runs)]
     first = runs[0]
     keys = ("consistent", "unsat_named", "unsat_query", "answers", "info")
     first["stable"] = all(all(r.get(k) == first.get(k) for k in keys) for r in runs)
@@ -123,16 +126,13 @@ def run_test(name, change=None, nt=oc.NT):
     return first
 
 
-HELPERS = (NOT_TOM, NOT_EVA)  # not CQ queries; compared in the cross-check instead
-
-
 def changes(base, test):
     """CQ queries whose answer differs from the baseline: [(label, before, after)]."""
     if not test["consistent"]:
         return None
     return [(label, base["answers"][label], test["answers"][label])
             for label in base["answers"]
-            if label not in HELPERS and base["answers"][label] != test["answers"][label]]
+            if base["answers"][label] != test["answers"][label]]
 
 
 def drinks(res):
@@ -166,14 +166,8 @@ def cross_check(change, nt, all_drinks, cls_names):
     return result
 
 
-# For each class checked: the retrieval query of its instances, and of `Drink and not C`.
-RETRIEVAL = {
-    "Mocktail": (None, NOT_MOCKTAIL),
-    "VeganDrink": ("VeganDrink", NOT_VEGAN),
-    "DrinkForSara": ("DrinkForSara", SARA_MISTAKE),
-    "DrinkForEva": ("DrinkForEva", NOT_EVA),
-    "DrinkForTom": ("DrinkForTom", NOT_TOM),
-}
+# The classes checked one drink at a time (proved in and proved not in).
+CHECKED = ["Mocktail", "VeganDrink", "DrinkForSara", "DrinkForEva", "DrinkForTom"]
 
 
 def cq10_only(e):
@@ -235,6 +229,35 @@ def drop_closures(onto, e):
     return {"closures removed": removed}
 
 
+def general_flavour_axioms(onto, e):
+    """T6: for each flavour f, the general axiom (GCI)
+    Drink and (hasIngredient only (not (hasFlavour value f))) SubClassOf not (hasFlavour value f).
+
+    It is written as a temporary class TMP_GEN_f, equivalent to the left side and a
+    subclass of the right side; this entails the axiom and adds nothing else about
+    the KB names. Only `value` and `only` are used on the property hasFlavour.
+    """
+    for f in FLAVOURS:
+        left = e("Drink") & e("hasIngredient").only(Not(e("hasFlavour").value(e(f))))
+        oc.tmp("GEN_" + f, left).is_a.append(Not(e("hasFlavour").value(e(f))))
+    return {"general axioms added": len(FLAVOURS)}
+
+
+def plain_times(change, label):
+    """PLAIN_RUNS fresh runs without query classes: [(consistent, seconds)]."""
+    def build(onto, e):
+        if change:
+            change(onto, e)
+        return {}
+    times = []
+    for _ in range(PLAIN_RUNS):
+        *_, consistent, seconds = oc.run(build)
+        times.append((consistent, seconds))
+    print(f"{label} plain: " + ", ".join(f"{s:.2f} ({'ok' if c else 'INCONSISTENT'})" for c, s in times),
+          flush=True)
+    return times
+
+
 # ----------------------------------------------------------------------------
 # Main
 # ----------------------------------------------------------------------------
@@ -255,7 +278,6 @@ def main():
     base_e = t5["e"]
     all_drinks = drinks(t5)
     flavours = {d: sorted(f.name for f in base_e(d).hasFlavour) for d in all_drinks}
-    tom_unknown = sorted(set(all_drinks) - set(t5["answers"][NOT_TOM]) - set(t5["answers"]["DrinkForTom"]))
     tom_satisfiable = base_e("DrinkForTom") not in set(t5["world"].inconsistent_classes())
 
     t1 = run_test("T1 na_gin_tonic closed", close_na_gin_tonic)
@@ -263,25 +285,26 @@ def main():
     t2 = run_test("T2 na_gin_tonic closed, no AllDifferent", close_na_gin_tonic, nt=nt_noad)
     t3 = run_test("T3 option A for all drinks", close_all_drinks(flavours))
     t4 = run_test("T4 no closures on individuals", drop_closures)
+    t6 = run_test("T6 one general axiom per flavour", general_flavour_axioms, n_runs=RUNS_T6)
+    plain_kb = plain_times(None, "KB")
+    plain_t6 = plain_times(general_flavour_axioms, "T6 axioms")
 
     # Cross-check by consistency tests (one fresh copy per drink, class and direction).
     print("Consistency checks:", flush=True)
     t1_change, t3_change = close_na_gin_tonic, close_all_drinks(flavours)
-    checks = []  # (test id, class label, drinks checked, retrieval in, retrieval not, check in, check not)
+    checks = []  # (test id, class label, drinks checked, retrieval in, check in, check not)
 
     def add_rows(tid, res, change, nt, drink_list, cls_names):
         for c, (p_in, p_not) in cross_check(change, nt, drink_list, cls_names).items():
-            q_in, q_not = RETRIEVAL[c]
-            r_in = [d for d in (retrieved(res, q_in) if q_in else retrieved(res, c)) if d in drink_list]
-            r_not = [d for d in retrieved(res, q_not) if d in drink_list]
-            checks.append((tid, f"`{c}`", drink_list, r_in, r_not, p_in, p_not))
+            r_in = [d for d in retrieved(res, c) if d in drink_list]
+            checks.append((tid, f"`{c}`", drink_list, r_in, p_in, p_not))
 
     def add_cq10(tid, res, change, nt):
         d = ["na_gin_tonic"]
         p_in = [x for x in d if entailed(change, nt, x, cq10_only, negate=True)]
         p_not = [x for x in d if entailed(change, nt, x, cq10_only, negate=False)]
         r_in = [x for x in res["answers"][CQ10_ONLY] if x in d]
-        checks.append((tid, "CQ10 (b)", d, r_in, None, p_in, p_not))
+        checks.append((tid, "CQ10 (b)", d, r_in, p_in, p_not))
         print(f"  check CQ10 (b) {tid}: in {p_in}, not {p_not}", flush=True)
 
     add_rows("T1", t1, t1_change, oc.NT, all_drinks, ["DrinkForTom"])
@@ -290,11 +313,16 @@ def main():
     add_cq10("T2", t2, t1_change, nt_noad)
     add_rows("T3", t3, t3_change, oc.NT, all_drinks, ["DrinkForTom"])
     add_cq10("T3", t3, t3_change, oc.NT)
-    add_rows("T4", t4, drop_closures, oc.NT, all_drinks, list(RETRIEVAL))
-    add_rows("T5", t5, None, oc.NT, all_drinks, list(RETRIEVAL))
+    add_rows("T4", t4, drop_closures, oc.NT, all_drinks, CHECKED)
+    add_rows("T5", t5, None, oc.NT, all_drinks, CHECKED)
     add_cq10("T5", t5, None, oc.NT)
-    mismatches = [row for row in checks
-                  if sorted(row[3]) != sorted(row[5]) or (row[4] is not None and sorted(row[4]) != sorted(row[6]))]
+    # T6: one call takes much longer, so only na_gin_tonic is checked.
+    add_rows("T6", t6, general_flavour_axioms, oc.NT, ["na_gin_tonic"], ["DrinkForTom"])
+    add_cq10("T6", t6, general_flavour_axioms, oc.NT)
+    found = {(row[0], row[1]): row for row in checks}
+    mismatches = [row for row in checks if sorted(row[3]) != sorted(row[4])]
+    t5_tom, t5_eva = found[("T5", "`DrinkForTom`")], found[("T5", "`DrinkForEva`")]
+    tom_unknown = sorted(set(all_drinks) - set(t5_tom[4]) - set(t5_tom[5]))
 
     md = []
     out = md.append
@@ -319,23 +347,24 @@ def main():
         f"load average at start (1/5/15 min): {load_avg}")
     out("5. Every test changes a fresh in-memory copy of the KB only. The `.ttl` file is never written.")
     out("6. Reasoner call: `sync_reasoner_hermit(world, infer_property_values=True)`, with all the CQ query "
-        "classes of `evaluation/owl_cqs.py` and two helper classes added as temporary classes (`TMP_...`).")
-    out(f"7. Each test runs {RUNS} times, each on a fresh copy. Times are the wall clock of the HermiT call "
-        "(including the start of the Java VM); the table gives the median. The retrieved answers are the "
-        f"union of the {RUNS} runs; \"Same in all runs\" says whether the runs gave the same answers.")
-    out("8. \"Proved not in C\" (retrieval): the drink is a returned instance of a temporary class equivalent "
-        "to `Drink and not C`. Every returned instance is entailed, so this is sound; the counts are "
-        "compared with the consistency checks (see the cross-check section).")
-    out("9. Cross-check: each drink and class tested alone on a fresh copy without query classes. "
+        "classes of `evaluation/owl_cqs.py` added as temporary classes (`TMP_...`).")
+    out(f"7. Each test runs {RUNS} times (T6: {RUNS_T6} times, because one T6 call takes much longer), each on "
+        "a fresh copy. Times are the wall clock of the HermiT call (including the start of the Java VM); the "
+        "table gives the median. The retrieved answers are the union of the runs; \"Same in all runs\" says "
+        "whether the runs gave the same answers.")
+    out("8. Consistency checks: each drink and class tested alone on a fresh copy without query classes. "
         "`d` is proved not in C if the copy plus `d : C` is inconsistent, and proved in C if the copy plus "
-        "`d : not C` is inconsistent (sound and complete).")
+        "`d : not C` is inconsistent (sound and complete). All \"proved not in C\" counts in this file come "
+        "from these checks.")
+    out("9. Cross-check: for the classes checked, the instances found by retrieval (\"proved in C\") are "
+        "compared with the drinks proved in C by the consistency checks.")
     out("")
 
     out("## Summary")
     out("")
     out("Times are for the retrieval call with all query classes; for the KB alone see section 2 of "
-        "`evaluation/owl_results.md`. \"Answers changed\" counts the CQ queries of `owl_cqs.py` only; "
-        "the two helper classes are compared in the cross-check section.")
+        "`evaluation/owl_results.md`, and the T6 section for the times without query classes in this same run. "
+        "\"Answers changed\" counts the CQ queries of `owl_cqs.py`.")
     out("")
     out("| Test | Change to the in-memory copy | Consistent | Unsat. named classes | Answers changed vs KB | "
         "Same in all runs | Median s | Runs (s) |")
@@ -346,6 +375,7 @@ def main():
         ("T3", f"option A of D13 on all {len(flavours)} drinks", t3),
         ("T4", "all closure axioms on individuals removed", t4),
         ("T5", "none (the KB)", t5),
+        ("T6", f"one general axiom per flavour ({len(FLAVOURS)} axioms), no closure on drinks", t6),
     ]
     for tid, what, r in rows:
         ch = changes(t5, r)
@@ -433,18 +463,17 @@ def main():
             f"{names(t4['unsat_named']) if t4['unsat_named'] else 'none'}")
         out("")
         out("\"Check\" is the consistency test (sound and complete, one drink at a time); \"retrieval\" is the "
-            "number of returned instances of the query class. Where they differ, the check is the right number "
-            "(see the cross-check section).")
+            "number of returned instances of the class. \"Proved not\" counts come from the checks only.")
         out("")
         out("| Drinks | KB (T5) check | KB (T5) retrieval | T4 check | T4 retrieval |")
         out("| :- | -: | -: | -: | -: |")
-        found = {(row[0], row[1]): row for row in checks}
-        rows_t4 = [(f"proved not `{c}`", c, 6, 4) for c in RETRIEVAL]
-        rows_t4 += [(f"proved in `{c}`", c, 5, 3) for c in ["Mocktail", "VeganDrink", "DrinkForSara"]]
+        rows_t4 = [(f"proved not `{c}`", c, 5, None) for c in CHECKED]
+        rows_t4 += [(f"proved in `{c}`", c, 4, 3) for c in ["Mocktail", "VeganDrink", "DrinkForSara"]]
         for text, c, i_check, i_retr in rows_t4:
             kb, nc = found[("T5", f"`{c}`")], found[("T4", f"`{c}`")]
-            out(f"| {text} | {len(kb[i_check])} / {n} | {len(kb[i_retr])} / {n} | "
-                f"{len(nc[i_check])} / {n} | {len(nc[i_retr])} / {n} |")
+            kb_r = "-" if i_retr is None else f"{len(kb[i_retr])} / {n}"
+            nc_r = "-" if i_retr is None else f"{len(nc[i_retr])} / {n}"
+            out(f"| {text} | {len(kb[i_check])} / {n} | {kb_r} | {len(nc[i_check])} / {n} | {nc_r} |")
         out(f"| `{CQ7}` unsatisfiable (CQ7) | {'yes' if CQ7 in t5['unsat_query'] else 'no'} | | "
             f"{'yes' if CQ7 in t4['unsat_query'] else 'no'} | |")
         out("")
@@ -462,42 +491,74 @@ def main():
     out("")
     out(f"1. Consistent: {'yes' if t5['consistent'] else '**NO**'}; unsatisfiable named classes: "
         f"{names(t5['unsat_named']) if t5['unsat_named'] else 'none'}")
-    out(f"2. Proved not `DrinkForEva`: {len(t5['answers'][NOT_EVA])} of {len(all_drinks)} drinks; "
+    out(f"2. Proved not `DrinkForEva` (consistency checks): {len(t5_eva[5])} of {len(all_drinks)} drinks; "
         f"`DrinkForEva`: {names(t5['answers']['DrinkForEva'])}")
-    out(f"3. Proved not `DrinkForTom`: {len(t5['answers'][NOT_TOM])} of {len(all_drinks)} drinks; "
+    out(f"3. Proved not `DrinkForTom` (consistency checks): {len(t5_tom[5])} of {len(all_drinks)} drinks; "
         f"`DrinkForTom`: {names(t5['answers']['DrinkForTom'])}")
-    out(f"4. Drinks in neither `DrinkForTom` nor `Drink and not DrinkForTom`: {names(tom_unknown)}")
+    out(f"4. Drinks proved neither in nor not in `DrinkForTom`: {names(tom_unknown)}")
     out(f"5. `DrinkForTom` satisfiable: {'yes' if tom_satisfiable else 'no'}")
     out(f"6. CQ10 (b): {names(t5['answers'][CQ10_ONLY])}")
     out("")
 
+    # T6
+    def plain_cell(times):
+        secs = [s for _, s in times]
+        ok = "consistent in all runs" if all(c for c, _ in times) else "**NOT consistent in all runs**"
+        return (f"median {statistics.median(secs):.2f} s (runs: {' / '.join(f'{s:.2f}' for s in secs)} s), "
+                f"{ok}")
+
+    out("## T6. One general axiom per flavour")
+    out("")
+    out(f"For each of the {len(FLAVOURS)} flavours f ({names(FLAVOURS)}), the copy gets one general class axiom:")
+    out("")
+    out("```text")
+    out("Drink and (hasIngredient only (not (hasFlavour value f)))  SubClassOf  not (hasFlavour value f)")
+    out("```")
+    out("")
+    out("In DL: `Drink ⊓ ∀hasIngredient.¬∃hasFlavour.{f} ⊑ ¬∃hasFlavour.{f}`. A drink none of whose ingredients "
+        "has flavour f does not have flavour f. This is the converse of the property chain "
+        "`hasIngredient o hasFlavour SubPropertyOf hasFlavour`, stated once per flavour. Only `value` and `only` "
+        "are used on `hasFlavour`, so the copy stays in OWL 2 DL. No flavour closure is added on any drink. "
+        "Each axiom is written as a temporary class `TMP_GEN_f`, equivalent to the left side and a subclass of "
+        "the right side.")
+    out("")
+    out(f"1. Consistent: {'yes' if t6['consistent'] else '**NO**'}; unsatisfiable named classes: "
+        f"{names(t6.get('unsat_named', [])) if t6.get('unsat_named') else 'none'}")
+    if t6["consistent"]:
+        out(f"2. `DrinkForTom`: {names(t6['answers']['DrinkForTom'])} (KB: {names(t5['answers']['DrinkForTom'])})")
+        out(f"3. CQ10 (b): {names(t6['answers'][CQ10_ONLY])} (KB: {names(t5['answers'][CQ10_ONLY])})")
+        out(f"4. Same changes as T1: {'yes' if changes(t5, t6) == changes(t5, t1) else 'no'}")
+    out(f"5. HermiT time with all query classes ({RUNS_T6} runs, fewer than for the other tests): median "
+        f"{t6['median']:.2f} s (runs: {times_cell(t6)} s)")
+    out(f"6. HermiT time without query classes, {PLAIN_RUNS} runs each, measured in this same session:")
+    out(f"    1. KB plus the {len(FLAVOURS)} axioms: {plain_cell(plain_t6)}")
+    out(f"    2. KB alone: {plain_cell(plain_kb)}")
+    out("")
+    out("All query answers that differ from the KB:")
+    out("")
+    changes_table(t6)
+
     # Cross-check
     out("## Cross-check by consistency tests")
     out("")
-    out("Each cell gives the number of drinks proved in the class / proved not in the class. "
-        "\"Retrieval\" comes from the runs above, \"check\" from the consistency tests (one fresh copy per "
-        "drink, class and direction, without query classes). For CQ10 (b) the retrieval reads only the "
-        "class itself, so only the first number is compared.")
+    out("\"Retrieval (in)\" is the number of drinks returned as instances of the class in the runs above. "
+        "\"Check (in / not)\" is the number of drinks proved in the class / proved not in the class by the "
+        "consistency tests (one fresh copy per drink, class and direction, without query classes). "
+        "\"Same\" compares the drinks of \"Retrieval (in)\" with the drinks proved in the class.")
     out("")
-    out("| Test | Class | Drinks checked | Retrieval (in / not) | Check (in / not) | Same |")
-    out("| :- | :- | -: | :- | :- | :- |")
-    for tid, label, dl, r_in, r_not, p_in, p_not in checks:
-        same = sorted(r_in) == sorted(p_in) and (r_not is None or sorted(r_not) == sorted(p_not))
-        out(f"| {tid} | {label} | {len(dl)} | {len(r_in)} / {'-' if r_not is None else len(r_not)} | "
-            f"{len(p_in)} / {len(p_not)} | {'yes' if same else '**NO**'} |")
+    out("| Test | Class | Drinks checked | Retrieval (in) | Check (in / not) | Same |")
+    out("| :- | :- | -: | -: | :- | :- |")
+    for tid, label, dl, r_in, p_in, p_not in checks:
+        same = sorted(r_in) == sorted(p_in)
+        out(f"| {tid} | {label} | {len(dl)} | {len(r_in)} | {len(p_in)} / {len(p_not)} | "
+            f"{'yes' if same else '**NO**'} |")
     out("")
     if mismatches:
-        out("Differences between retrieval and the consistency checks:")
+        out("Rows where the two lists differ:")
         out("")
-        for tid, label, dl, r_in, r_not, p_in, p_not in mismatches:
-            miss_in = sorted(set(p_in) - set(r_in))
-            miss_not = sorted(set(p_not) - set(r_not or []))
-            extra = sorted((set(r_in) - set(p_in)) | (set(r_not or []) - set(p_not)))
-            out(f"1. {tid}, {label}: proved in the class but not retrieved: {names(miss_in)}; "
-                f"proved not in the class but not retrieved: {names(miss_not)}; "
-                f"retrieved but not proved: {names(extra)}.")
-        out("")
-        out("Where they differ, the consistency checks are the right numbers.")
+        for tid, label, dl, r_in, p_in, p_not in mismatches:
+            out(f"1. {tid}, {label}: only in the check: {names(sorted(set(p_in) - set(r_in)))}; "
+                f"only in retrieval: {names(sorted(set(r_in) - set(p_in)))}.")
     else:
         out("Retrieval and the consistency checks agree on every row.")
     out("")
@@ -506,8 +567,10 @@ def main():
 
     print(f"DrinkForTom: T5 {t5['answers']['DrinkForTom']}, T1 {t1['answers'].get('DrinkForTom') if t1['consistent'] else '-'}, "
           f"T2 {t2['answers'].get('DrinkForTom') if t2['consistent'] else '-'}, "
-          f"T3 {t3['answers'].get('DrinkForTom') if t3['consistent'] else '-'}")
-    print(f"T5: not Eva {len(t5['answers'][NOT_EVA])}, not Tom {len(t5['answers'][NOT_TOM])}, "
+          f"T3 {t3['answers'].get('DrinkForTom') if t3['consistent'] else '-'}, "
+          f"T6 {t6['answers'].get('DrinkForTom') if t6['consistent'] else '-'}")
+    print(f"T6 plain: {[round(s, 2) for _, s in plain_t6]}; KB plain: {[round(s, 2) for _, s in plain_kb]}")
+    print(f"T5 (checks): not Eva {len(t5_eva[5])}, not Tom {len(t5_tom[5])}, "
           f"Tom unknown {tom_unknown}, DrinkForTom satisfiable {tom_satisfiable}")
     print(f"T4 removed: {removed}")
     for tid, _, r in rows:
