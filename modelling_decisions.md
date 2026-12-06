@@ -289,6 +289,13 @@ The property chain adds flavours to a drink but never says that these are its on
 
 **Update to D9:** an ingredient with `hasFlavour only owl:Nothing` now has no flavour. It is no longer unknown.
 
+**Option A tested:** we added option A to an in-memory copy of the KB, not to the file. Results: T1, T2 and T3 in `evaluation/extra_owl_results.md` (script `evaluation/extra_owl_tests.py`).
+1. T1: only `na_gin_tonic : hasFlavour only {herbal, bitter}`. The copy stays consistent, with no unsatisfiable original named classes. HermiT now classifies `na_gin_tonic` as `DrinkForTom`, and CQ10 (b) `Mocktail and (hasFlavour only (inverse hasFlavour value gin_tonic))` returns `na_gin_tonic`. No other answer changes.
+2. T3: every drink gets `hasFlavour only {...}` with the flavours the property chain infers for it. The same two answers change, and nothing else.
+3. T2: the T1 axiom without `AllDifferent`. `DrinkForTom` is empty again, so option A also needs the flavours to be different.
+
+We still reject option A for the production KB. It duplicates inferred flavour lists as additional completeness axioms, which must be regenerated whenever recipes or ingredient flavours change.
+
 ## D14. Serving rules are written on customer types
 
 **Question:** each customer has a profile (`sara` is a `NonDrinker` and a `Vegan`), but the drink class of each customer is written by hand from that profile (`DrinkForSara` Equivalent To `Mocktail and VeganDrink`). If Sara became a `Drinker`, `DrinkForSara` would not change. Can we state the rules once, for every customer?
